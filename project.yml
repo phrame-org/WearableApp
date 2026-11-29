@@ -27,11 +27,17 @@ targets:
         UILaunchScreen: {}
         NSHealthShareUsageDescription: Promop reads your Apple Health data so your care team can see your activity, sleep and vitals.
         NSHealthUpdateUsageDescription: Promop does not write to Apple Health.
+        ITSAppUsesNonExemptEncryption: false   # HTTPS only, so no export-compliance questionnaire
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UIBackgroundModes: [fetch, processing]
         BGTaskSchedulerPermittedIdentifiers: ["com.openwearables.healthsdk.task.refresh", "com.openwearables.healthsdk.task.process"]
     settings:
       base:
         SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"      # bump for every TestFlight upload
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ""   # set your Apple team ID
         PRODUCT_BUNDLE_IDENTIFIER: org.cancerbot.promopsync
