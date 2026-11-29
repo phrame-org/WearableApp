@@ -2,7 +2,7 @@
 # Archive PromopSync and upload it to App Store Connect (TestFlight).
 # Usage: scripts/testflight.sh <TEAM_ID> [BUILD_NUMBER]
 # Needs: a paid Apple Developer Program team, an app record in App Store Connect with
-# bundle id org.cancerbot.promopsync, and Xcode signed in to that Apple ID
+# bundle id org.phrame.promopsync, and Xcode signed in to that Apple ID
 # (Xcode > Settings > Accounts). Each upload needs a build number higher than the last.
 set -euo pipefail
 TEAM="${1:?usage: $0 <TEAM_ID> [BUILD_NUMBER]}"

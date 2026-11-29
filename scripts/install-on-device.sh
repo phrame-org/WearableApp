@@ -13,4 +13,4 @@ APP=build/Build/Products/Debug-iphoneos/PromopSync.app
 DEV=$(xcrun devicectl list devices 2>/dev/null | awk '/connected|available/ && !/unavailable/ {print $3; exit}')
 [ -n "${DEV:-}" ] || { echo "No iPhone found. Plug it in, unlock it, tap Trust."; exit 1; }
 xcrun devicectl device install app --device "$DEV" "$APP"
-xcrun devicectl device process launch --device "$DEV" org.cancerbot.promopsync || true
+xcrun devicectl device process launch --device "$DEV" org.phrame.promopsync || true

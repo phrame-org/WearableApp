@@ -1,6 +1,6 @@
 name: PromopSync
 options:
-  bundleIdPrefix: org.cancerbot
+  bundleIdPrefix: org.phrame
   deploymentTarget:
     iOS: "15.0"
 packages:
@@ -30,14 +30,17 @@ targets:
         ITSAppUsesNonExemptEncryption: false   # HTTPS only, so no export-compliance questionnaire
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIBackgroundModes: [fetch, processing]
         BGTaskSchedulerPermittedIdentifiers: ["com.openwearables.healthsdk.task.refresh", "com.openwearables.healthsdk.task.process"]
     settings:
       base:
         SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"       # iPhone only; Apple Health sync is a phone feature
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"      # bump for every TestFlight upload
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ""   # set your Apple team ID
-        PRODUCT_BUNDLE_IDENTIFIER: org.cancerbot.promopsync
+        PRODUCT_BUNDLE_IDENTIFIER: org.phrame.promopsync

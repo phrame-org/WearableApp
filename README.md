@@ -33,7 +33,7 @@ Sharing with other people needs the paid Apple Developer Program (TestFlight).
 1. Join the Apple Developer Program ($99/yr): developer.apple.com/programs.
 2. Xcode > Settings > Accounts: add that Apple ID.
 3. developer.apple.com > Certificates, Identifiers & Profiles > Identifiers: register App ID
-   `org.cancerbot.promopsync` with the HealthKit capability (and "HealthKit Background Delivery").
+   `org.phrame.promopsync` with the HealthKit capability (and "HealthKit Background Delivery").
    Change `bundleIdPrefix` / `PRODUCT_BUNDLE_IDENTIFIER` in `project.yml` first if you want another id.
 4. appstoreconnect.apple.com > Apps > + New App: iOS, name "Promop Sync", that bundle id.
 5. `scripts/testflight.sh <TEAM_ID>` archives and uploads (build number defaults to a timestamp).
