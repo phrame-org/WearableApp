@@ -1,3 +1,6 @@
 .build/
 *.xcodeproj
 xcuserdata/
+build/
+Info.plist
+PromopSync.entitlements

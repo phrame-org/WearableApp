@@ -10,13 +10,21 @@ final class SyncModel: ObservableObject {
     @Published var status = ""
     @Published var connected = false
     @Published var busy = false
+    @Published var log: [String] = []   // the SDK's own log lines, shown on screen
 
     private let sdk = OpenWearablesHealthSDK.shared
     private let hostKey = "promop.host"
 
     init() {
-        host = UserDefaults.standard.string(forKey: "promop.host") ?? "https://promop.example.org"
-        sdk.onLog = { print("[HealthSDK] \($0)") }
+        host = UserDefaults.standard.string(forKey: "promop.host") ?? "https://promop-staging.phrame.org"
+        sdk.onLog = { [weak self] line in
+            print("[HealthSDK] \(line)")
+            Task { @MainActor in
+                guard let self else { return }
+                self.log.append(line)
+                if self.log.count > 25 { self.log.removeFirst(self.log.count - 25) }
+            }
+        }
         sdk.onAuthError = { [weak self] code, msg in
             Task { @MainActor in self?.status = "Auth error \(code): \(msg). Make a new code and reconnect." }
         }
@@ -59,6 +67,12 @@ final class SyncModel: ObservableObject {
             sdk.configure(host: base)
             sdk.signIn(userId: t.user_id, accessToken: t.access_token,
                        refreshToken: t.refresh_token, apiKey: nil)
+            // The SDK keeps its tokens only in the Keychain. If the app is unsigned (or lacks
+            // a team) the write fails silently, and sync then says "not signed in".
+            guard sdk.isSessionValid else {
+                status = "The Keychain refused the sign-in (the app is not code-signed). Set your Apple team under Signing & Capabilities and run again. The code you just used is spent: make a new one."
+                return
+            }
             status = "Signed in. Asking for Health access…"
             sdk.requestAuthorization(types: [
                 .steps, .heartRate, .restingHeartRate, .heartRateVariabilitySDNN,
@@ -69,7 +83,7 @@ final class SyncModel: ObservableObject {
                     Task { @MainActor in
                         self?.connected = started
                         self?.status = started ? "Syncing. Data appears in Promop within minutes."
-                                               : "Could not start background sync."
+                                               : "Could not start background sync. See the SDK log below."
                     }
                 }
             }

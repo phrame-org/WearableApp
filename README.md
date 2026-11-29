@@ -13,3 +13,10 @@ Promop serves the SDK's routes itself; see promop (phrame-org/promop) AGENTS.md,
 
 The SDK's exact API (Swift names, HealthDataType cases) was taken from its docs
 and has not been compiled yet; fix any renamed cases on first build.
+
+## Signing is required
+The SDK keeps its tokens only in the Keychain. An unsigned build
+(`CODE_SIGNING_ALLOWED=NO`) makes every Keychain write fail with -34018, the SDK
+then reports "not signed in", and sync never starts, even though the server shows
+the phone as connected. Build from Xcode (or without that flag) so the app is signed.
+The app now says so on screen, and shows the SDK's own log lines under the status.

@@ -24,6 +24,13 @@ struct ContentView: View {
                     }
                 }
                 if !model.status.isEmpty { Section { Text(model.status).font(.footnote) } }
+                if !model.log.isEmpty {
+                    Section(header: Text("SDK log")) {
+                        ForEach(Array(model.log.enumerated()), id: \.offset) { _, line in
+                            Text(line).font(.system(size: 10, design: .monospaced))
+                        }
+                    }
+                }
             }
             .navigationTitle("Promop Sync")
         }
