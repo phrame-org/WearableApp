@@ -2,7 +2,7 @@ name: PromopSync
 options:
   bundleIdPrefix: org.phrame
   deploymentTarget:
-    iOS: "15.0"
+    iOS: "17.0"
 packages:
   OpenWearablesHealthSDK:
     url: https://github.com/the-momentum/open_wearables_ios_sdk

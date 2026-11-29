@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var model: SyncModel
+    @StateObject private var inventory = Inventory()
 
     var body: some View {
         NavigationView {
@@ -21,6 +22,21 @@ struct ContentView: View {
                     Section {
                         Button(model.busy ? "Connecting…" : "Connect") { Task { await model.connect() } }
                             .disabled(model.busy || model.code.count < 8)
+                    }
+                }
+                Section(header: Text("What this phone's Health app holds"),
+                        footer: Text("Looks at the last 30 days on this phone only. Nothing is sent.")) {
+                    Button(inventory.running ? "Checking…" : "Check Health data") { Task { await inventory.run() } }
+                        .disabled(inventory.running)
+                    ForEach(inventory.rows) { r in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(r.label).font(.subheadline)
+                            Text("\(r.count >= Inventory.cap ? "\(Inventory.cap)+" : "\(r.count)") samples · \(r.sources.joined(separator: ", "))")
+                                .font(.caption).foregroundColor(.secondary)
+                        }
+                    }
+                    if !inventory.rows.isEmpty {
+                        Button("Copy report") { UIPasteboard.general.string = inventory.report }
                     }
                 }
                 if !model.status.isEmpty { Section { Text(model.status).font(.footnote) } }

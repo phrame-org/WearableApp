@@ -74,11 +74,7 @@ final class SyncModel: ObservableObject {
                 return
             }
             status = "Signed in. Asking for Health access…"
-            sdk.requestAuthorization(types: [
-                .steps, .heartRate, .restingHeartRate, .heartRateVariabilitySDNN,
-                .oxygenSaturation, .respiratoryRate, .vo2Max, .sleep,
-                .activeEnergy, .bodyMass,
-            ]) { [weak self] _ in
+            sdk.requestAuthorization(types: WatchTypes.sdkTypes) { [weak self] _ in
                 self?.sdk.startBackgroundSync(syncDaysBack: 30) { started in
                     Task { @MainActor in
                         self?.connected = started
