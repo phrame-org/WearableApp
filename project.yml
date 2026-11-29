@@ -1,0 +1,37 @@
+name: PromopSync
+options:
+  bundleIdPrefix: org.cancerbot
+  deploymentTarget:
+    iOS: "15.0"
+packages:
+  OpenWearablesHealthSDK:
+    url: https://github.com/the-momentum/open_wearables_ios_sdk
+    from: 0.13.0
+targets:
+  PromopSync:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    dependencies:
+      - package: OpenWearablesHealthSDK
+    entitlements:
+      path: PromopSync.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+        com.apple.developer.healthkit.background-delivery: true
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Promop Sync
+        UILaunchScreen: {}
+        NSHealthShareUsageDescription: Promop reads your Apple Health data so your care team can see your activity, sleep and vitals.
+        NSHealthUpdateUsageDescription: Promop does not write to Apple Health.
+        UIBackgroundModes: [fetch, processing]
+        BGTaskSchedulerPermittedIdentifiers: ["com.openwearables.healthsdk.task.refresh", "com.openwearables.healthsdk.task.process"]
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""   # set your Apple team ID
+        PRODUCT_BUNDLE_IDENTIFIER: org.cancerbot.promopsync
