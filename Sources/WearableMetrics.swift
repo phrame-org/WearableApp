@@ -198,9 +198,13 @@ final class WearableMetrics: ObservableObject {
             }
             store.execute(q)
         }
+        // A phone and a watch can both write the same night; keep the one source with most samples
+        // so hours are not counted twice.
+        let bySource = Dictionary(grouping: samples, by: { $0.sourceRevision.source.bundleIdentifier })
+        let main = bySource.values.max { $0.count < $1.count } ?? []
         var perDay: [Date: [String: Double]] = [:]
         let cal = Calendar.current
-        for s in samples {
+        for s in main {
             let hrs = s.endDate.timeIntervalSince(s.startDate) / 3600
             let key: String
             switch HKCategoryValueSleepAnalysis(rawValue: s.value) {
