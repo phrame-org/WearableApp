@@ -8,7 +8,8 @@ struct ContentView: View {
         NavigationView {
             Form {
                 if model.connected {
-                    Section { Label("Connected to Promop", systemImage: "checkmark.circle.fill").foregroundColor(.green) }
+                    Section { Label("Connected to Promop", systemImage: "checkmark.circle.fill").foregroundColor(.green)
+                        if !model.progress.isEmpty { Text(model.progress).font(.footnote) } }
                     Section { Button("Disconnect", role: .destructive) { model.disconnect() } }
                 } else {
                     Section(header: Text("Promop address")) {

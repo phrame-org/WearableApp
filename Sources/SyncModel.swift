@@ -11,6 +11,8 @@ final class SyncModel: ObservableObject {
     @Published var connected = false
     @Published var busy = false
     @Published var log: [String] = []   // the SDK's own log lines, shown on screen
+    @Published var progress = ""        // live sync progress, from the SDK's own status
+    private var poller: Timer?
 
     private let sdk = OpenWearablesHealthSDK.shared
     private let hostKey = "promop.host"
@@ -31,7 +33,32 @@ final class SyncModel: ObservableObject {
         if let h = UserDefaults.standard.string(forKey: hostKey) {
             sdk.configure(host: h)       // restores the Keychain session, if any
             connected = sdk.isSessionValid
-            if connected { status = "Connected." }
+            if connected { status = "Connected."; startPolling() }
+        }
+    }
+
+    /// Reads the SDK's sync status every few seconds so the screen shows real progress.
+    private func startPolling() {
+        poller?.invalidate()
+        poller = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshProgress() }
+        }
+        refreshProgress()
+    }
+
+    private func refreshProgress() {
+        guard connected else { progress = ""; return }
+        let st = sdk.getSyncStatus()
+        let sent = st["sentCount"] as? Int ?? 0
+        let types = st["completedTypes"] as? Int ?? 0
+        let syncing = st["isSyncing"] as? Bool ?? false
+        let initialDone = st["initialExportDone"] as? Bool ?? false
+        if syncing {
+            progress = "Sending… \(sent) records sent, \(types) data types finished. Keep the app open."
+        } else if initialDone {
+            progress = "Up to date. First upload finished. New data is sent automatically in the background."
+        } else {
+            progress = "Waiting to send (\(sent) records so far). Keep the app open."
         }
     }
 
@@ -78,8 +105,9 @@ final class SyncModel: ObservableObject {
                 self?.sdk.startBackgroundSync(syncDaysBack: 30) { started in
                     Task { @MainActor in
                         self?.connected = started
-                        self?.status = started ? "Syncing. Data appears in Promop within minutes."
+                        self?.status = started ? "Connected."
                                                : "Could not start background sync. See the SDK log below."
+                        if started { self?.startPolling() }
                     }
                 }
             }
@@ -92,6 +120,7 @@ final class SyncModel: ObservableObject {
     func disconnect() {
         sdk.stopBackgroundSync()
         sdk.signOut()
+        poller?.invalidate(); progress = ""
         connected = false
         status = "Disconnected."
     }
