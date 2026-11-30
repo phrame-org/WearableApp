@@ -1,6 +1,17 @@
 import SwiftUI
 
 struct ContentView: View {
+    var body: some View {
+        TabView {
+            SyncView()
+                .tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
+            WearablesView()
+                .tabItem { Label("Wearables", systemImage: "waveform.path.ecg") }
+        }
+    }
+}
+
+struct SyncView: View {
     @EnvironmentObject var model: SyncModel
     @StateObject private var inventory = Inventory()
 

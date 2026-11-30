@@ -1,0 +1,249 @@
+import Foundation
+import HealthKit
+
+/// The 30-day values the Promop Wearables tab shows, computed on this phone from Apple Health.
+/// Same metrics, labels and groups as the web tab. Reads only; nothing is sent anywhere.
+struct MetricTile: Identifiable {
+    let id: String
+    let label: String
+    let unit: String
+    let value: String?      // nil = no data
+    let note: String?       // why there is none, when we know
+}
+
+struct MetricGroup: Identifiable {
+    let id: String
+    let title: String
+    var tiles: [MetricTile]
+}
+
+@MainActor
+final class WearableMetrics: ObservableObject {
+    @Published var groups: [MetricGroup] = []
+    @Published var loading = false
+    @Published var updated: Date?
+    @Published var unavailable = false
+
+    private let store = HKHealthStore()
+    private let days = 30
+
+    // MARK: - Units
+    private let count = HKUnit.count()
+    private let perMin = HKUnit.count().unitDivided(by: .minute())
+    private let ms = HKUnit.secondUnit(with: .milli)
+    private let km = HKUnit.meterUnit(with: .kilo)
+
+    private func qt(_ id: HKQuantityTypeIdentifier) -> HKQuantityType { HKQuantityType(id) }
+
+    private var readTypes: Set<HKObjectType> {
+        let ids: [HKQuantityTypeIdentifier] = [
+            .stepCount, .appleExerciseTime, .restingHeartRate, .heartRateVariabilitySDNN, .oxygenSaturation,
+            .respiratoryRate, .vo2Max, .distanceWalkingRunning, .flightsClimbed, .heartRate,
+            .bodyMassIndex, .bodyFatPercentage, .bloodPressureSystolic, .bloodPressureDiastolic,
+            .walkingSpeed, .walkingStepLength, .walkingDoubleSupportPercentage, .walkingHeartRateAverage,
+            .activeEnergyBurned, .basalEnergyBurned, .bodyMass,
+        ]
+        var set = Set<HKObjectType>(ids.map { qt($0) })
+        set.insert(HKCategoryType(.sleepAnalysis))
+        return set
+    }
+
+    func load() async {
+        guard HKHealthStore.isHealthDataAvailable() else { unavailable = true; return }
+        loading = true; defer { loading = false }
+        _ = try? await store.requestAuthorization(toShare: [], read: readTypes)
+
+        let start = Calendar.current.startOfDay(
+            for: Calendar.current.date(byAdding: .day, value: -days, to: Date())!)
+
+        // Activity
+        let steps = await daily(.stepCount, .cumulativeSum, count, start) { $0.sumQuantity() }
+        let exercise = await daily(.appleExerciseTime, .cumulativeSum, .minute(), start) { $0.sumQuantity() }
+        // Cardiovascular
+        let rhr = await overall(.restingHeartRate, .discreteAverage, perMin, start) { $0.averageQuantity() }
+        let sdnn = await overall(.heartRateVariabilitySDNN, .discreteAverage, ms, start) { $0.averageQuantity() }
+        // Respiratory
+        let spo2Min = await overall(.oxygenSaturation, .discreteMin, .percent(), start) { $0.minimumQuantity() }
+        let spo2Avg = await overall(.oxygenSaturation, .discreteAverage, .percent(), start) { $0.averageQuantity() }
+        let resp = await overall(.respiratoryRate, .discreteAverage, perMin, start) { $0.averageQuantity() }
+        // Fitness
+        let vo2 = await overall(.vo2Max, .discreteAverage, HKUnit(from: "ml/(kg*min)"), start) { $0.averageQuantity() }
+        let dist = await daily(.distanceWalkingRunning, .cumulativeSum, km, start) { $0.sumQuantity() }
+        let flights = await daily(.flightsClimbed, .cumulativeSum, count, start) { $0.sumQuantity() }
+        // Heart rate, per day
+        let hrMean = await daily(.heartRate, .discreteAverage, perMin, start) { $0.averageQuantity() }
+        let hrMax = await daily(.heartRate, .discreteMax, perMin, start) { $0.maximumQuantity() }
+        let hrMin = await daily(.heartRate, .discreteMin, perMin, start) { $0.minimumQuantity() }
+        // Body
+        let bmi = await overall(.bodyMassIndex, .discreteAverage, count, start) { $0.averageQuantity() }
+        let fat = await overall(.bodyFatPercentage, .discreteAverage, .percent(), start) { $0.averageQuantity() }
+        let sys = await overall(.bloodPressureSystolic, .discreteAverage, .millimeterOfMercury(), start) { $0.averageQuantity() }
+        let dia = await overall(.bloodPressureDiastolic, .discreteAverage, .millimeterOfMercury(), start) { $0.averageQuantity() }
+        let mass = await overall(.bodyMass, .discreteAverage, .gramUnit(with: .kilo), start) { $0.averageQuantity() }
+        // Gait
+        let speed = await overall(.walkingSpeed, .discreteAverage, HKUnit.meter().unitDivided(by: .second()), start) { $0.averageQuantity() }
+        let stepLen = await overall(.walkingStepLength, .discreteAverage, .meter(), start) { $0.averageQuantity() }
+        let dsp = await overall(.walkingDoubleSupportPercentage, .discreteAverage, .percent(), start) { $0.averageQuantity() }
+        let walkHR = await overall(.walkingHeartRateAverage, .discreteAverage, perMin, start) { $0.averageQuantity() }
+        // Energy
+        let active = await daily(.activeEnergyBurned, .cumulativeSum, .kilocalorie(), start) { $0.sumQuantity() }
+        let basal = await daily(.basalEnergyBurned, .cumulativeSum, .kilocalorie(), start) { $0.sumQuantity() }
+        // Sleep
+        let sleep = await sleepAverages(start)
+
+        func t(_ id: String, _ label: String, _ unit: String, _ v: Double?, _ digits: Int = 1,
+               note: String? = nil) -> MetricTile {
+            MetricTile(id: id, label: label, unit: unit,
+                       value: v.map { Self.format($0, digits) }, note: v == nil ? note : nil)
+        }
+        let na = "Apple Health does not record this."
+
+        groups = [
+            MetricGroup(id: "activity", title: "Activity", tiles: [
+                t("steps", "Median daily steps", "steps", Self.median(steps), 0),
+                t("active_min", "Active minutes / day", "min", Self.mean(exercise), 0),
+                MetricTile(id: "trend", label: "Activity trend", unit: "",
+                           value: Self.trend(steps), note: nil),
+            ]),
+            MetricGroup(id: "cardio", title: "Cardiovascular", tiles: [
+                t("rhr", "Resting heart rate", "bpm", rhr, 0),
+                t("sdnn", "HRV SDNN", "ms", sdnn),
+                t("rmssd", "HRV RMSSD", "ms", nil, note: na),
+            ]),
+            MetricGroup(id: "resp", title: "Respiratory", tiles: [
+                t("spo2min", "Min SpO\u{2082}", "%", spo2Min.map { $0 * 100 }),
+                t("spo2avg", "Avg SpO\u{2082}", "%", spo2Avg.map { $0 * 100 }),
+                t("resp", "Respiratory rate", "breaths/min", resp),
+            ]),
+            MetricGroup(id: "sleep", title: "Sleep", tiles: [
+                t("sleep", "Avg sleep duration", "hrs", sleep.total),
+            ]),
+            MetricGroup(id: "fitness", title: "Fitness", tiles: [
+                t("vo2", "VO\u{2082} max", "mL/kg/min", vo2),
+                t("dist", "Distance", "km/day", Self.mean(dist), 2),
+                t("flights", "Flights climbed", "per day", Self.mean(flights), 0),
+            ]),
+            MetricGroup(id: "stages", title: "Sleep stages, heart rate & body", tiles: [
+                t("deep", "Avg deep sleep", "hrs", sleep.deep),
+                t("light", "Avg light sleep", "hrs", sleep.light),
+                t("rem", "Avg REM sleep", "hrs", sleep.rem),
+                t("awake", "Avg time awake at night", "hrs", sleep.awake),
+                t("hrmean", "Avg daily heart rate", "bpm", Self.mean(hrMean)),
+                t("hrmax", "Avg daily max heart rate", "bpm", Self.mean(hrMax)),
+                t("hrmin", "Avg daily min heart rate", "bpm", Self.mean(hrMin)),
+                t("sedentary", "Sedentary time", "hrs/day", nil, note: na),
+                t("bmi", "Body mass index", "kg/m\u{00B2}", bmi),
+                t("fat", "Body fat", "%", fat.map { $0 * 100 }),
+                t("sys", "Avg systolic BP", "mmHg", sys),
+                t("dia", "Avg diastolic BP", "mmHg", dia),
+            ]),
+            MetricGroup(id: "gait", title: "Gait & mobility", tiles: [
+                t("speed", "Walking speed", "km/hr", speed.map { $0 * 3.6 }, 2),
+                t("steplen", "Step length", "cm", stepLen.map { $0 * 100 }),
+                t("dsp", "Double support", "%", dsp.map { $0 * 100 }),
+                t("walkhr", "Walking heart rate", "bpm", walkHR, 0),
+            ]),
+            MetricGroup(id: "energy", title: "Energy & body", tiles: [
+                t("active", "Active energy", "kcal/day", Self.mean(active), 0),
+                t("basal", "Basal energy", "kcal/day", Self.mean(basal), 0),
+                t("mass", "Body mass", "kg", mass),
+            ]),
+        ]
+        updated = Date()
+    }
+
+    // MARK: - Queries
+
+    /// One value per day with data, over the last 30 days.
+    private func daily(_ id: HKQuantityTypeIdentifier, _ opt: HKStatisticsOptions, _ unit: HKUnit,
+                       _ start: Date, _ pick: @escaping (HKStatistics) -> HKQuantity?) async -> [Double] {
+        await withCheckedContinuation { cont in
+            let q = HKStatisticsCollectionQuery(
+                quantityType: qt(id),
+                quantitySamplePredicate: HKQuery.predicateForSamples(withStart: start, end: nil),
+                options: opt, anchorDate: start, intervalComponents: DateComponents(day: 1))
+            q.initialResultsHandler = { _, results, _ in
+                var out: [Double] = []
+                results?.enumerateStatistics(from: start, to: Date()) { s, _ in
+                    if let v = pick(s)?.doubleValue(for: unit) { out.append(v) }
+                }
+                cont.resume(returning: out)
+            }
+            store.execute(q)
+        }
+    }
+
+    private func overall(_ id: HKQuantityTypeIdentifier, _ opt: HKStatisticsOptions, _ unit: HKUnit,
+                         _ start: Date, _ pick: @escaping (HKStatistics) -> HKQuantity?) async -> Double? {
+        await withCheckedContinuation { cont in
+            let q = HKStatisticsQuery(
+                quantityType: qt(id),
+                quantitySamplePredicate: HKQuery.predicateForSamples(withStart: start, end: nil),
+                options: opt) { _, stats, _ in
+                cont.resume(returning: stats.flatMap(pick)?.doubleValue(for: unit))
+            }
+            store.execute(q)
+        }
+    }
+
+    private struct Sleep { var total, deep, light, rem, awake: Double? }
+
+    /// Average hours per night, over nights that have sleep data. Each sample counts on the day it ends.
+    private func sleepAverages(_ start: Date) async -> Sleep {
+        let samples: [HKCategorySample] = await withCheckedContinuation { cont in
+            let q = HKSampleQuery(sampleType: HKCategoryType(.sleepAnalysis),
+                                  predicate: HKQuery.predicateForSamples(withStart: start, end: nil),
+                                  limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, s, _ in
+                cont.resume(returning: (s as? [HKCategorySample]) ?? [])
+            }
+            store.execute(q)
+        }
+        // A phone and a watch can both write the same night; keep the one source with most samples
+        // so hours are not counted twice.
+        let bySource = Dictionary(grouping: samples, by: { $0.sourceRevision.source.bundleIdentifier })
+        let main = bySource.values.max { $0.count < $1.count } ?? []
+        var perDay: [Date: [String: Double]] = [:]
+        let cal = Calendar.current
+        for s in main {
+            let hrs = s.endDate.timeIntervalSince(s.startDate) / 3600
+            let key: String
+            switch HKCategoryValueSleepAnalysis(rawValue: s.value) {
+            case .asleepDeep: key = "deep"
+            case .asleepCore: key = "light"
+            case .asleepREM: key = "rem"
+            case .asleepUnspecified: key = "other"
+            case .awake: key = "awake"
+            default: continue   // in bed
+            }
+            perDay[cal.startOfDay(for: s.endDate), default: [:]][key, default: 0] += hrs
+        }
+        func avg(_ keys: [String]) -> Double? {
+            let v = perDay.values.map { d in keys.reduce(0) { $0 + (d[$1] ?? 0) } }.filter { $0 > 0 }
+            return v.isEmpty ? nil : v.reduce(0, +) / Double(v.count)
+        }
+        return Sleep(total: avg(["deep", "light", "rem", "other"]), deep: avg(["deep"]),
+                     light: avg(["light"]), rem: avg(["rem"]), awake: avg(["awake"]))
+    }
+
+    // MARK: - Maths
+
+    private static func mean(_ v: [Double]) -> Double? { v.isEmpty ? nil : v.reduce(0, +) / Double(v.count) }
+
+    private static func median(_ v: [Double]) -> Double? {
+        guard !v.isEmpty else { return nil }
+        let s = v.sorted(), m = s.count / 2
+        return s.count % 2 == 1 ? s[m] : (s[m - 1] + s[m]) / 2
+    }
+
+    /// Later half of the 30 days against the earlier half, by daily steps.
+    private static func trend(_ steps: [Double]) -> String {
+        guard steps.count >= 10, let a = median(Array(steps.prefix(steps.count / 2))),
+              let b = median(Array(steps.suffix(steps.count / 2))), a > 0 else { return "Not enough data" }
+        let change = (b - a) / a
+        return change > 0.1 ? "Improving" : change < -0.1 ? "Declining" : "Stable"
+    }
+
+    private static func format(_ v: Double, _ digits: Int) -> String {
+        v.formatted(.number.precision(.fractionLength(digits)))
+    }
+}
