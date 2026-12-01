@@ -1,0 +1,266 @@
+import SwiftUI
+import Charts
+
+/// Display details for each aggregate, grouped as on the web Wearables tab.
+private struct Spec { let field: String; let label: String; let unit: String; let digits: Int }
+private struct Group { let title: String; let specs: [Spec] }
+
+private let groups: [Group] = [
+    Group(title: "Activity", specs: [
+        Spec(field: "median_daily_steps_30d", label: "Median daily steps", unit: "steps", digits: 0),
+        Spec(field: "active_minutes_per_day_30d", label: "Active minutes / day", unit: "min", digits: 0),
+        Spec(field: "activity_trend_30d", label: "Activity trend", unit: "", digits: 0)]),
+    Group(title: "Cardiovascular", specs: [
+        Spec(field: "resting_heart_rate_avg_30d", label: "Resting heart rate", unit: "bpm", digits: 0),
+        Spec(field: "hrv_sdnn_avg_30d", label: "HRV SDNN", unit: "ms", digits: 1),
+        Spec(field: "hrv_rmssd_avg_30d", label: "HRV RMSSD", unit: "ms", digits: 1)]),
+    Group(title: "Respiratory", specs: [
+        Spec(field: "oxygen_saturation_min_30d", label: "Min SpO\u{2082}", unit: "%", digits: 1),
+        Spec(field: "oxygen_saturation_avg_30d", label: "Avg SpO\u{2082}", unit: "%", digits: 1),
+        Spec(field: "respiratory_rate_avg_30d", label: "Respiratory rate", unit: "breaths/min", digits: 1)]),
+    Group(title: "Sleep", specs: [
+        Spec(field: "sleep_duration_hours_avg_30d", label: "Avg sleep duration", unit: "hrs", digits: 1)]),
+    Group(title: "Fitness", specs: [
+        Spec(field: "vo2_max_avg_30d", label: "VO\u{2082} max", unit: "mL/kg/min", digits: 1),
+        Spec(field: "distance_km_per_day_30d", label: "Distance", unit: "km/day", digits: 2),
+        Spec(field: "flights_climbed_per_day_30d", label: "Flights climbed", unit: "per day", digits: 0)]),
+    Group(title: "Sleep stages, heart rate & body", specs: [
+        Spec(field: "deep_sleep_hours_avg_30d", label: "Avg deep sleep", unit: "hrs", digits: 1),
+        Spec(field: "light_sleep_hours_avg_30d", label: "Avg light sleep", unit: "hrs", digits: 1),
+        Spec(field: "rem_sleep_hours_avg_30d", label: "Avg REM sleep", unit: "hrs", digits: 1),
+        Spec(field: "awake_hours_avg_30d", label: "Avg time awake at night", unit: "hrs", digits: 1),
+        Spec(field: "heart_rate_mean_avg_30d", label: "Avg daily heart rate", unit: "bpm", digits: 1),
+        Spec(field: "heart_rate_max_avg_30d", label: "Avg daily max heart rate", unit: "bpm", digits: 1),
+        Spec(field: "heart_rate_min_avg_30d", label: "Avg daily min heart rate", unit: "bpm", digits: 1),
+        Spec(field: "sedentary_hours_per_day_30d", label: "Sedentary time", unit: "hrs/day", digits: 1),
+        Spec(field: "body_bmi_avg_30d", label: "Body mass index", unit: "kg/m\u{00B2}", digits: 1),
+        Spec(field: "body_fat_pct_avg_30d", label: "Body fat", unit: "%", digits: 1),
+        Spec(field: "systolic_bp_avg_30d", label: "Avg systolic BP", unit: "mmHg", digits: 1),
+        Spec(field: "diastolic_bp_avg_30d", label: "Avg diastolic BP", unit: "mmHg", digits: 1)]),
+    Group(title: "Gait & mobility", specs: [
+        Spec(field: "walking_speed_avg_30d", label: "Walking speed", unit: "km/hr", digits: 2),
+        Spec(field: "walking_step_length_avg_30d", label: "Step length", unit: "cm", digits: 1),
+        Spec(field: "walking_double_support_pct_avg_30d", label: "Double support", unit: "%", digits: 1),
+        Spec(field: "walking_hr_avg_30d", label: "Walking heart rate", unit: "bpm", digits: 0)]),
+    Group(title: "Energy & body", specs: [
+        Spec(field: "active_energy_per_day_30d", label: "Active energy", unit: "kcal/day", digits: 0),
+        Spec(field: "basal_energy_per_day_30d", label: "Basal energy", unit: "kcal/day", digits: 0),
+        Spec(field: "body_mass_avg_30d", label: "Body mass", unit: "kg", digits: 1)]),
+]
+
+/// What a tile or sheet is opened on: one aggregate with its display details.
+private struct Picked: Identifiable {
+    let spec: Spec
+    let metric: SummaryMetric?
+    var id: String { spec.field }
+}
+
+/// The Wearables tab as the web shows it: Promop's own aggregates (every device that feeds the
+/// record, Oura included) with a chart of the daily values behind each. Tap a tile for the full chart.
+struct PromopMetricsView: View {
+    @EnvironmentObject var model: SyncModel
+    @State private var summary: Summary?
+    @State private var error: String?
+    @State private var loading = false
+    @State private var picked: Picked?
+    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let error { Text(error).font(.footnote).foregroundColor(.red) }
+                    if summary == nil && loading {
+                        ProgressView("Loading from Promop…").frame(maxWidth: .infinity).padding(.top, 60)
+                    }
+                    if let summary {
+                        header(summary)
+                        let byField = Dictionary(uniqueKeysWithValues: summary.metrics.map { ($0.field, $0) })
+                        ForEach(groups, id: \.title) { group in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("\(group.title) (30-day)").font(.headline)
+                                    .accessibilityAddTraits(.isHeader)
+                                LazyVGrid(columns: columns, spacing: 10) {
+                                    ForEach(group.specs, id: \.field) { spec in
+                                        Button { picked = Picked(spec: spec, metric: byField[spec.field]) } label: {
+                                            PromopTile(spec: spec, metric: byField[spec.field])
+                                        }.buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding()
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Wearables")
+            .refreshable { await load() }
+            .task { await load() }
+            .sheet(item: $picked) { MetricDetail(spec: $0.spec, metric: $0.metric) }
+        }
+        .navigationViewStyle(.stack)
+    }
+
+    private func header(_ s: Summary) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let raw = s.lastSyncAt, let d = ISO8601DateFormatter().date(from: raw) ??
+                ISO8601DateFormatter.fractional.date(from: raw) {
+                Text("Last sync \(d.formatted(date: .abbreviated, time: .shortened))").font(.subheadline)
+            }
+            if let c = s.coverageRatio {
+                Text("Coverage \((c * 100).formatted(.number.precision(.fractionLength(0))))% of the last 30 days")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private func load() async {
+        loading = true; defer { loading = false }
+        do { summary = try await PromopAPI.summary(host: model.host); error = nil }
+        catch { self.error = error.localizedDescription }
+    }
+}
+
+private extension ISO8601DateFormatter {
+    static let fractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
+}
+
+private struct PromopTile: View {
+    let spec: Spec
+    let metric: SummaryMetric?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(spec.label).font(.caption).foregroundColor(.secondary).lineLimit(2, reservesSpace: true)
+            if let v = metric?.value {
+                Text(v.text(digits: spec.digits))
+                    .font(.system(.title2, design: .rounded).weight(.semibold))
+                    .minimumScaleFactor(0.6).lineLimit(1)
+                Text(spec.unit.isEmpty ? " " : spec.unit).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+            } else {
+                Text("\u{2014}").font(.system(.title2, design: .rounded)).foregroundColor(.secondary)
+                Text("No data").font(.caption2).foregroundColor(.secondary)
+            }
+            Sparkline(days: metric?.days ?? []).frame(height: 28)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Shows the chart")
+    }
+}
+
+/// The daily values of the 30-day window, small, with no axes.
+private struct Sparkline: View {
+    let days: [SummaryDay]
+    var body: some View {
+        let shown = days.filter { $0.inWindow }.compactMap { d in d.day.map { ($0, d.value) } }
+        if shown.count >= 2 {
+            Chart(shown, id: \.0) { LineMark(x: .value("Day", $0.0), y: .value("Value", $0.1)) }
+                .chartXAxis(.hidden).chartYAxis(.hidden)
+                .chartYScale(domain: .automatic(includesZero: false))
+                .foregroundStyle(Color.accentColor)
+        } else {
+            Color.clear
+        }
+    }
+}
+
+/// One aggregate in full: its chart over the recent days with the 30-day window marked, the
+/// average as a dashed line, and each device's own series where two or more feed the metric.
+private struct MetricDetail: View {
+    let spec: Spec
+    let metric: SummaryMetric?
+    @Environment(\.dismiss) private var dismiss
+    @State private var perDevice = false
+
+    private struct Point: Identifiable {
+        let id = UUID(); let day: Date; let value: Double; let series: String; let inWindow: Bool
+    }
+
+    private var points: [Point] {
+        guard let m = metric else { return [] }
+        if perDevice && !m.sources.isEmpty {
+            return m.sources.flatMap { s in s.days.compactMap { d in
+                d.day.map { Point(day: $0, value: d.value, series: s.label, inWindow: d.inWindow) } } }
+        }
+        return m.days.compactMap { d in
+            d.day.map { Point(day: $0, value: d.value, series: spec.label, inWindow: d.inWindow) } }
+    }
+
+    private var windowRange: ClosedRange<Date>? {
+        guard let w = metric?.window, let a = SummaryDay.parser.date(from: w.start),
+              let b = SummaryDay.parser.date(from: w.end), a <= b else { return nil }
+        return a...b
+    }
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let v = metric?.value {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(v.text(digits: spec.digits)).font(.system(.largeTitle, design: .rounded).weight(.bold))
+                            Text(spec.unit).foregroundColor(.secondary)
+                        }
+                    }
+                    if let agg = metric?.aggregate { Text(agg).font(.footnote).foregroundColor(.secondary) }
+                    if points.isEmpty {
+                        Text("No daily values yet.").foregroundColor(.secondary)
+                    } else {
+                        if let m = metric, m.sources.count > 1 {
+                            Picker("Series", selection: $perDevice) {
+                                Text("All devices").tag(false); Text("By device").tag(true)
+                            }.pickerStyle(.segmented)
+                        }
+                        chart.frame(height: 240)
+                        Text("Shaded: the 30-day window the average covers. Faded points fall outside it.")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                    if let m = metric, m.sources.count > 1 {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("By device").font(.headline)
+                            ForEach(m.sources) { s in
+                                HStack { Text(s.label); Spacer()
+                                    Text(s.value?.text(digits: spec.digits) ?? "\u{2014}").foregroundColor(.secondary) }
+                                    .font(.subheadline)
+                            }
+                        }
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle(spec.label)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    private var chart: some View {
+        Chart {
+            if let r = windowRange {
+                RectangleMark(xStart: .value("From", r.lowerBound), xEnd: .value("To", r.upperBound))
+                    .foregroundStyle(Color.accentColor.opacity(0.08))
+            }
+            ForEach(points) { p in
+                LineMark(x: .value("Day", p.day), y: .value(spec.label, p.value))
+                    .foregroundStyle(by: .value("Series", p.series))
+                PointMark(x: .value("Day", p.day), y: .value(spec.label, p.value))
+                    .foregroundStyle(by: .value("Series", p.series))
+                    .opacity(p.inWindow ? 1 : 0.35)
+            }
+            if let n = metric?.value?.number, !perDevice {
+                RuleMark(y: .value("Average", n))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .chartYScale(domain: .automatic(includesZero: false))
+        .chartLegend(perDevice ? .visible : .hidden)
+    }
+}

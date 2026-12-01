@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The Wearables tab's 30-day metrics, laid out for a phone: grouped cards of two-up tiles.
-struct WearablesView: View {
+/// The Wearables tab's on-device fallback: 30-day values computed from Apple Health on this
+/// phone, for when the phone is not connected to Promop.
+struct OnDeviceMetricsView: View {
     @StateObject private var metrics = WearableMetrics()
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
@@ -9,6 +10,8 @@ struct WearablesView: View {
         NavigationView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    Text("Showing this phone's Health data only. Connect to Promop on the Sync tab to see your whole record, including Garmin and Oura.")
+                        .font(.footnote).foregroundColor(.secondary)
                     if metrics.unavailable {
                         Text("Apple Health is not available on this device.")
                             .foregroundColor(.secondary)
@@ -41,7 +44,7 @@ struct WearablesView: View {
     }
 }
 
-private struct TileView: View {
+struct TileView: View {
     let tile: MetricTile
 
     var body: some View {
@@ -66,5 +69,15 @@ private struct TileView: View {
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The Wearables tab: Promop's aggregates and charts when the phone is connected (so every
+/// device on the record shows, Oura included), else what this phone's Health app holds.
+struct WearablesView: View {
+    @EnvironmentObject var model: SyncModel
+
+    var body: some View {
+        if model.connected { PromopMetricsView() } else { OnDeviceMetricsView() }
     }
 }
