@@ -121,7 +121,7 @@ enum PromopAPI {
         return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
-    private static func refreshed(base: String, refresh: String, sdk: OpenWearablesHealthSDK) async throws -> String {
+    static func refreshed(base: String, refresh: String, sdk: OpenWearablesHealthSDK) async throws -> String {
         guard let url = URL(string: "\(base)/api/v1/token/refresh") else { throw PromopAPIError.notSignedIn }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"

@@ -107,7 +107,7 @@ final class SyncModel: ObservableObject {
                         self?.connected = started
                         self?.status = started ? "Connected."
                                                : "Could not start background sync. See the SDK log below."
-                        if started { self?.startPolling() }
+                        if started { self?.startPolling(); await self?.sendExerciseTime() }
                     }
                 }
             }
@@ -117,7 +117,20 @@ final class SyncModel: ObservableObject {
         }
     }
 
+    /// Exercise minutes are the one thing the SDK cannot send, so the app sends them itself:
+    /// when it connects and each time it comes to the front.
+    func sendExerciseTime() async {
+        guard connected else { return }
+        do {
+            let sent = try await ExerciseSender.send(host: host)
+            if sent > 0 { log.append("Sent \(sent) exercise-time records.") }
+        } catch {
+            log.append("Exercise time not sent: \(error.localizedDescription)")
+        }
+    }
+
     func disconnect() {
+        ExerciseSender.reset()
         sdk.stopBackgroundSync()
         sdk.signOut()
         poller?.invalidate(); progress = ""
