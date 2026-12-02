@@ -14,8 +14,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 struct PromopSyncApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = SyncModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup { ContentView().environmentObject(model) }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await model.sendExerciseTime() } }
+            }
     }
 }
