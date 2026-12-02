@@ -109,6 +109,7 @@ final class WearableMetrics: ObservableObject {
                 t("rhr", "Resting heart rate", "bpm", rhr, 0),
                 t("sdnn", "HRV SDNN", "ms", sdnn),
                 t("rmssd", "HRV RMSSD", "ms", nil, note: na),
+                t("hrmin", "Avg daily min heart rate", "bpm", Self.mean(hrMin)),
             ]),
             MetricGroup(id: "resp", title: "Respiratory", tiles: [
                 t("spo2min", "Min SpO\u{2082}", "%", spo2Min.map { $0 * 100 }),
@@ -117,21 +118,19 @@ final class WearableMetrics: ObservableObject {
             ]),
             MetricGroup(id: "sleep", title: "Sleep", tiles: [
                 t("sleep", "Avg sleep duration", "hrs", sleep.total),
+                t("deep", "Avg deep sleep", "hrs", sleep.deep),
+                t("light", "Avg light sleep", "hrs", sleep.light),
+                t("rem", "Avg REM sleep", "hrs", sleep.rem),
+                t("awake", "Avg time awake at night", "hrs", sleep.awake),
             ]),
             MetricGroup(id: "fitness", title: "Fitness", tiles: [
                 t("vo2", "VO\u{2082} max", "mL/kg/min", vo2),
                 t("dist", "Distance", "km/day", Self.mean(dist), 2),
                 t("flights", "Flights climbed", "per day", Self.mean(flights), 0),
             ]),
-            MetricGroup(id: "stages", title: "Sleep stages, heart rate & body", tiles: [
-                t("deep", "Avg deep sleep", "hrs", sleep.deep),
-                t("light", "Avg light sleep", "hrs", sleep.light),
-                t("rem", "Avg REM sleep", "hrs", sleep.rem),
-                t("awake", "Avg time awake at night", "hrs", sleep.awake),
+            MetricGroup(id: "stages", title: "Heart rate, body & blood pressure", tiles: [
                 t("hrmean", "Avg daily heart rate", "bpm", Self.mean(hrMean)),
                 t("hrmax", "Avg daily max heart rate", "bpm", Self.mean(hrMax)),
-                t("hrmin", "Avg daily min heart rate", "bpm", Self.mean(hrMin)),
-                t("sedentary", "Sedentary time", "hrs/day", nil, note: na),
                 t("bmi", "Body mass index", "kg/m\u{00B2}", bmi),
                 t("fat", "Body fat", "%", fat.map { $0 * 100 }),
                 t("sys", "Avg systolic BP", "mmHg", sys),
@@ -147,6 +146,7 @@ final class WearableMetrics: ObservableObject {
                 t("active", "Active energy", "kcal/day", Self.mean(active), 0),
                 t("basal", "Basal energy", "kcal/day", Self.mean(basal), 0),
                 t("mass", "Body mass", "kg", mass),
+                t("sedentary", "Sedentary time", "hrs/day", nil, note: na),
             ]),
         ]
         updated = Date()

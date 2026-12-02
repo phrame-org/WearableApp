@@ -13,26 +13,25 @@ private let groups: [Group] = [
     Group(title: "Cardiovascular", specs: [
         Spec(field: "resting_heart_rate_avg_30d", label: "Resting heart rate", unit: "bpm", digits: 0),
         Spec(field: "hrv_sdnn_avg_30d", label: "HRV SDNN", unit: "ms", digits: 1),
-        Spec(field: "hrv_rmssd_avg_30d", label: "HRV RMSSD", unit: "ms", digits: 1)]),
+        Spec(field: "hrv_rmssd_avg_30d", label: "HRV RMSSD", unit: "ms", digits: 1),
+        Spec(field: "heart_rate_min_avg_30d", label: "Avg daily min heart rate", unit: "bpm", digits: 1)]),
     Group(title: "Respiratory", specs: [
         Spec(field: "oxygen_saturation_min_30d", label: "Min SpO\u{2082}", unit: "%", digits: 1),
         Spec(field: "oxygen_saturation_avg_30d", label: "Avg SpO\u{2082}", unit: "%", digits: 1),
         Spec(field: "respiratory_rate_avg_30d", label: "Respiratory rate", unit: "breaths/min", digits: 1)]),
     Group(title: "Sleep", specs: [
-        Spec(field: "sleep_duration_hours_avg_30d", label: "Avg sleep duration", unit: "hrs", digits: 1)]),
+        Spec(field: "sleep_duration_hours_avg_30d", label: "Avg sleep duration", unit: "hrs", digits: 1),
+        Spec(field: "deep_sleep_hours_avg_30d", label: "Avg deep sleep", unit: "hrs", digits: 1),
+        Spec(field: "light_sleep_hours_avg_30d", label: "Avg light sleep", unit: "hrs", digits: 1),
+        Spec(field: "rem_sleep_hours_avg_30d", label: "Avg REM sleep", unit: "hrs", digits: 1),
+        Spec(field: "awake_hours_avg_30d", label: "Avg time awake at night", unit: "hrs", digits: 1)]),
     Group(title: "Fitness", specs: [
         Spec(field: "vo2_max_avg_30d", label: "VO\u{2082} max", unit: "mL/kg/min", digits: 1),
         Spec(field: "distance_km_per_day_30d", label: "Distance", unit: "km/day", digits: 2),
         Spec(field: "flights_climbed_per_day_30d", label: "Flights climbed", unit: "per day", digits: 0)]),
-    Group(title: "Sleep stages, heart rate & body", specs: [
-        Spec(field: "deep_sleep_hours_avg_30d", label: "Avg deep sleep", unit: "hrs", digits: 1),
-        Spec(field: "light_sleep_hours_avg_30d", label: "Avg light sleep", unit: "hrs", digits: 1),
-        Spec(field: "rem_sleep_hours_avg_30d", label: "Avg REM sleep", unit: "hrs", digits: 1),
-        Spec(field: "awake_hours_avg_30d", label: "Avg time awake at night", unit: "hrs", digits: 1),
+    Group(title: "Heart rate, body & blood pressure", specs: [
         Spec(field: "heart_rate_mean_avg_30d", label: "Avg daily heart rate", unit: "bpm", digits: 1),
         Spec(field: "heart_rate_max_avg_30d", label: "Avg daily max heart rate", unit: "bpm", digits: 1),
-        Spec(field: "heart_rate_min_avg_30d", label: "Avg daily min heart rate", unit: "bpm", digits: 1),
-        Spec(field: "sedentary_hours_per_day_30d", label: "Sedentary time", unit: "hrs/day", digits: 1),
         Spec(field: "body_bmi_avg_30d", label: "Body mass index", unit: "kg/m\u{00B2}", digits: 1),
         Spec(field: "body_fat_pct_avg_30d", label: "Body fat", unit: "%", digits: 1),
         Spec(field: "systolic_bp_avg_30d", label: "Avg systolic BP", unit: "mmHg", digits: 1),
@@ -45,7 +44,8 @@ private let groups: [Group] = [
     Group(title: "Energy & body", specs: [
         Spec(field: "active_energy_per_day_30d", label: "Active energy", unit: "kcal/day", digits: 0),
         Spec(field: "basal_energy_per_day_30d", label: "Basal energy", unit: "kcal/day", digits: 0),
-        Spec(field: "body_mass_avg_30d", label: "Body mass", unit: "kg", digits: 1)]),
+        Spec(field: "body_mass_avg_30d", label: "Body mass", unit: "kg", digits: 1),
+        Spec(field: "sedentary_hours_per_day_30d", label: "Sedentary time", unit: "hrs/day", digits: 1)]),
 ]
 
 /// What a tile or sheet is opened on: one aggregate with its display details.
