@@ -53,6 +53,18 @@ final class SyncModel: ObservableObject {
         Task { await sendExerciseTime() }
     }
 
+    /// Uploads the last 30 days again from the start, for when Promop is missing data that
+    /// the Health app on this phone does hold.
+    func resendAll() {
+        switch engine.resendAll() {
+        case .started: status = "Sending the last 30 days again. Keep the app open until it says it is up to date."
+        case .alreadySyncing: status = "A sync is running. Wait until it says it is up to date, then try again."
+        case .tooSoon, .notConnected: break
+        }
+        seenSentCount = nil
+        refreshProgress()
+    }
+
     /// Reads the SDK's sync status every few seconds so the screen shows real progress.
     private func startPolling() {
         poller?.invalidate()

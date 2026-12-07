@@ -141,6 +141,34 @@ final class SyncEngine: ObservableObject {
         return .started
     }
 
+    /// Forgets how far each data type was sent, so the last 30 days are read from Health and
+    /// uploaded again from the start. Promop recognises records it already holds, so nothing
+    /// is counted twice. Not while a sync is running: that run would save its place again.
+    @discardableResult
+    func resendAll() -> Outcome {
+        guard connected else { return .notConnected }
+        if isSyncing { return .alreadySyncing }
+        lastReassert = Date()
+        append("Sending everything again.")
+        ExerciseSender.reset()
+        // Saves the type list first: the SDK only forgets the types it tracks.
+        sdk.requestAuthorization(types: WatchTypes.sdkTypes) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let wasActive = self.sdk.isSyncActive
+                self.sdk.resetAnchors()      // starts the full export itself when sync is active
+                if !wasActive {
+                    self.sdk.startBackgroundSync(syncDaysBack: 30) { ok in
+                        if !ok { Task { @MainActor in self.append("Could not start background sync.") } }
+                    }
+                }
+                await self.sendExercise()
+            }
+        }
+        scheduleTask()
+        return .started
+    }
+
     /// Call after a code was redeemed and sync was started by hand.
     func didConnect() {
         lastReassert = Date()
