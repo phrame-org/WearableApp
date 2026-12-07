@@ -14,6 +14,7 @@ struct ContentView: View {
 struct SyncView: View {
     @EnvironmentObject var model: SyncModel
     @StateObject private var inventory = Inventory()
+    @State private var confirmResend = false
 
     var body: some View {
         NavigationView {
@@ -33,6 +34,14 @@ struct SyncView: View {
                                 .font(.footnote).foregroundColor(.orange)
                         }
                         Button("Sync now") { model.syncNow() }
+                    }
+                    Section(footer: Text("Use this when Promop is missing data that the Health app on this phone shows. It sends the last 30 days again; nothing is counted twice. It can take several minutes: keep the phone unlocked and the app open.")) {
+                        Button("Send everything again") { confirmResend = true }
+                            .confirmationDialog("Send the last 30 days of Health data to Promop again?",
+                                                isPresented: $confirmResend, titleVisibility: .visible) {
+                                Button("Send everything again") { model.resendAll() }
+                                Button("Cancel", role: .cancel) {}
+                            }
                     }
                     Section { Button("Disconnect", role: .destructive) { model.disconnect() } }
                 } else {
