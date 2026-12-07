@@ -19,8 +19,21 @@ struct SyncView: View {
         NavigationView {
             Form {
                 if model.connected {
-                    Section { Label("Connected to Promop", systemImage: "checkmark.circle.fill").foregroundColor(.green)
-                        if !model.progress.isEmpty { Text(model.progress).font(.footnote) } }
+                    Section(footer: Text("New data is sent in the background when iOS allows it, usually within a few hours while the phone is in use. iOS does not promise a time, cannot read Health data while the phone is locked, and stops waking the app if you swipe it away in the app switcher. Opening the app always sends what is new.")) {
+                        Label("Connected to Promop", systemImage: "checkmark.circle.fill").foregroundColor(.green)
+                        if !model.progress.isEmpty { Text(model.progress).font(.footnote) }
+                        if let sent = model.lastSent {
+                            Text("Data last sent \(sent.formatted(date: .abbreviated, time: .shortened)).").font(.footnote)
+                        } else {
+                            Text("No data has been sent from this phone yet.").font(.footnote)
+                        }
+                        if model.stale {
+                            Label("Nothing has been sent for more than 24 hours. Unlock your phone, keep this app open and tap Sync now.",
+                                  systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote).foregroundColor(.orange)
+                        }
+                        Button("Sync now") { model.syncNow() }
+                    }
                     Section { Button("Disconnect", role: .destructive) { model.disconnect() } }
                 } else {
                     Section(header: Text("Promop address")) {
