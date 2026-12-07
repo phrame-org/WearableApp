@@ -33,7 +33,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIBackgroundModes: [fetch, processing]
-        BGTaskSchedulerPermittedIdentifiers: ["com.openwearables.healthsdk.task.refresh", "com.openwearables.healthsdk.task.process"]
+        BGTaskSchedulerPermittedIdentifiers: ["com.openwearables.healthsdk.task.refresh", "com.openwearables.healthsdk.task.process", "org.phrame.promopsync.task.sync"]
     settings:
       base:
         SWIFT_VERSION: "5.0"

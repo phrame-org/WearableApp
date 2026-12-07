@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import OpenWearablesHealthSDK
 
@@ -12,30 +13,44 @@ final class SyncModel: ObservableObject {
     @Published var busy = false
     @Published var log: [String] = []   // the SDK's own log lines, shown on screen
     @Published var progress = ""        // live sync progress, from the SDK's own status
+    @Published var lastSent: Date?      // last upload Promop accepted, as far as the app knows
     private var poller: Timer?
-    private var sendingExercise = false
+    private var seenSentCount: Int?
 
     private let sdk = OpenWearablesHealthSDK.shared
-    private let hostKey = "promop.host"
+    private let engine = SyncEngine.shared
 
     init() {
-        host = UserDefaults.standard.string(forKey: "promop.host") ?? "https://promop-staging.phrame.org"
-        sdk.onLog = { [weak self] line in
-            print("[HealthSDK] \(line)")
-            Task { @MainActor in
-                guard let self else { return }
-                self.log.append(line)
-                if self.log.count > 25 { self.log.removeFirst(self.log.count - 25) }
-            }
+        host = UserDefaults.standard.string(forKey: SyncEngine.hostKey) ?? "https://promop-staging.phrame.org"
+        // The engine configured the SDK when the process launched (there may have been no
+        // window then) and owns its log and auth-error hooks; the screen mirrors them.
+        engine.start()
+        engine.$log.assign(to: &$log)
+        engine.$lastSent.assign(to: &$lastSent)
+        engine.$authError.compactMap { $0 }.assign(to: &$status)
+        connected = engine.connected
+        if connected { status = "Connected."; startPolling() }
+    }
+
+    /// True when connected and nothing has reached Promop for more than a day.
+    var stale: Bool { connected && engine.isStale }
+
+    /// Every time the app comes to the front: start sync again if it stopped, upload what is
+    /// new, and send exercise time.
+    func cameToFront() {
+        guard connected else { return }
+        engine.reassert(.foreground)
+        Task { await sendExerciseTime() }
+    }
+
+    func syncNow() {
+        switch engine.reassert(.manual) {
+        case .started: status = "Sync started. Keep the app open until it says it is up to date."
+        case .alreadySyncing: status = "A sync is already running."
+        case .tooSoon, .notConnected: break
         }
-        sdk.onAuthError = { [weak self] code, msg in
-            Task { @MainActor in self?.status = "Auth error \(code): \(msg). Make a new code and reconnect." }
-        }
-        if let h = UserDefaults.standard.string(forKey: hostKey) {
-            sdk.configure(host: h)       // restores the Keychain session, if any
-            connected = sdk.isSessionValid
-            if connected { status = "Connected."; startPolling() }
-        }
+        refreshProgress()
+        Task { await sendExerciseTime() }
     }
 
     /// Reads the SDK's sync status every few seconds so the screen shows real progress.
@@ -54,6 +69,9 @@ final class SyncModel: ObservableObject {
         let types = st["completedTypes"] as? Int ?? 0
         let syncing = st["isSyncing"] as? Bool ?? false
         let initialDone = st["initialExportDone"] as? Bool ?? false
+        // A second sign of a successful upload, besides the SDK's log line: its sent count rose.
+        if let seen = seenSentCount, sent > seen { engine.markSent() }
+        seenSentCount = sent
         if syncing {
             progress = "Sending… \(sent) records sent, \(types) data types finished. Keep the app open."
         } else if initialDone {
@@ -91,7 +109,7 @@ final class SyncModel: ObservableObject {
                 return
             }
             let t = try JSONDecoder().decode(Redeemed.self, from: data)
-            UserDefaults.standard.set(base, forKey: hostKey)
+            UserDefaults.standard.set(base, forKey: SyncEngine.hostKey)
             sdk.configure(host: base)
             sdk.signIn(userId: t.user_id, accessToken: t.access_token,
                        refreshToken: t.refresh_token, apiKey: nil)
@@ -108,7 +126,11 @@ final class SyncModel: ObservableObject {
                         self?.connected = started
                         self?.status = started ? "Connected."
                                                : "Could not start background sync. See the SDK log below."
-                        if started { self?.startPolling(); await self?.sendExerciseTime() }
+                        if started {
+                            self?.engine.didConnect()
+                            self?.startPolling()
+                            await self?.sendExerciseTime()
+                        }
                     }
                 }
             }
@@ -119,25 +141,18 @@ final class SyncModel: ObservableObject {
     }
 
     /// Exercise minutes are the one thing the SDK cannot send, so the app sends them itself:
-    /// when it connects and each time it comes to the front.
+    /// when it connects, each time it comes to the front, and when iOS wakes it in the
+    /// background (see `SyncEngine`).
     func sendExerciseTime() async {
-        // Connecting and coming to the front can both ask at once: one send at a time, so
-        // two reads never share an anchor.
-        guard connected, !sendingExercise else { return }
-        sendingExercise = true; defer { sendingExercise = false }
-        do {
-            let sent = try await ExerciseSender.send(host: host)
-            if sent > 0 { log.append("Sent \(sent) exercise-time records.") }
-        } catch {
-            log.append("Exercise time not sent: \(error.localizedDescription)")
-        }
+        guard connected else { return }
+        await engine.sendExercise()
     }
 
     func disconnect() {
-        ExerciseSender.reset()
-        sdk.stopBackgroundSync()
+        sdk.stopBackgroundSync()     // also cancels the app's own background task
         sdk.signOut()
-        poller?.invalidate(); progress = ""
+        engine.didDisconnect()
+        poller?.invalidate(); progress = ""; seenSentCount = nil
         connected = false
         status = "Disconnected."
     }
