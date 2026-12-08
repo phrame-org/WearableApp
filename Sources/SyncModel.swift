@@ -21,7 +21,7 @@ final class SyncModel: ObservableObject {
     private let engine = SyncEngine.shared
 
     init() {
-        host = UserDefaults.standard.string(forKey: SyncEngine.hostKey) ?? "https://promop-staging.phrame.org"
+        host = UserDefaults.standard.string(forKey: SyncEngine.hostKey) ?? "https://promop.phrame.org"
         // The engine configured the SDK when the process launched (there may have been no
         // window then) and owns its log and auth-error hooks; the screen mirrors them.
         engine.start()
