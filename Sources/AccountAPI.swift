@@ -32,9 +32,9 @@ enum AccountAPI {
     /// A bare name such as `promop.example.org` is taken as https.
     static func normalized(_ host: String) -> String? {
         var s = host.trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard !s.isEmpty else { return nil }
         if !s.contains("://") { s = "https://" + s }
+        while s.hasSuffix("/") { s.removeLast() }
         guard let comps = URLComponents(string: s), let scheme = comps.scheme?.lowercased(),
               scheme == "https" || scheme == "http", let h = comps.host, !h.isEmpty else { return nil }
         return s
@@ -132,7 +132,7 @@ enum AccountAPI {
     }
 
     /// The server's own words when it gave any (`error`, or field `errors`), else the status.
-    private static func failure(_ data: Data, _ code: Int) -> String {
+    static func failure(_ data: Data, _ code: Int) -> String {
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if let errors = obj["errors"] as? [String: Any] {
                 let lines = errors.values.flatMap { ($0 as? [String]) ?? [] }
