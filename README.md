@@ -1,4 +1,4 @@
-# Promop Sync (iOS)
+# PHRAME (iOS), repo PRomopSync
 
 Thin SwiftUI app: redeem a code from Promop's Wearables tab, then let the
 Open Wearables iOS SDK read HealthKit and post to `<host>/api/v1/`.
@@ -9,7 +9,11 @@ Promop serves the SDK's routes itself; see promop (phrame-org/promop) AGENTS.md,
 2. `brew install xcodegen && xcodegen` -> PromopSync.xcodeproj
 3. Open it, Signing & Capabilities: pick your team (set DEVELOPMENT_TEAM in project.yml to persist).
 4. Plug in an iPhone, Run. HealthKit sync needs a real device.
-5. In Promop: Wearables tab -> make a code -> enter host + code in the app.
+5. First launch walks through onboarding: pick the server (default `https://promop.phrame.org`, or any
+   other Promop address), create an account or sign in (either way Promop makes sure a patient record
+   exists), then choose the wearable. Apple Health connects straight away; Garmin, Oura and WHOOP are
+   finished in Promop's Wearables tab in a browser. The older route still works: Sync tab -> enter
+   host + a code made on the Wearables tab.
 
 ## Background sync: what happens and what iOS promises
 
@@ -87,12 +91,12 @@ Sharing with other people needs the paid Apple Developer Program (TestFlight).
 3. developer.apple.com > Certificates, Identifiers & Profiles > Identifiers: register App ID
    `org.phrame.promopsync` with the HealthKit capability (and "HealthKit Background Delivery").
    Change `bundleIdPrefix` / `PRODUCT_BUNDLE_IDENTIFIER` in `project.yml` first if you want another id.
-4. appstoreconnect.apple.com > Apps > + New App: iOS, name "Promop Sync", that bundle id.
+4. appstoreconnect.apple.com > Apps > + New App: iOS, name "PHRAME", that bundle id (the bundle id stays org.phrame.promopsync; only the name people see changes).
 5. `scripts/testflight.sh <TEAM_ID>` archives and uploads (build number defaults to a timestamp).
 6. App Store Connect > TestFlight: wait for processing, answer the encryption question if asked
    (the app declares none), then add testers. Internal testers (up to 100 people on your team) need
    no Apple review; external testers need a short beta review and a privacy policy URL.
-7. Testers install the TestFlight app, accept the invite, open Promop Sync, and enter the code
+7. Testers install the TestFlight app, accept the invite, open PHRAME, and enter the code
    from promop's Wearables tab.
 Because the app reads health data, Apple's review will want the Health usage text and a privacy
 policy that says what is shared and with whom.

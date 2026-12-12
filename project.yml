@@ -7,6 +7,13 @@ packages:
   OpenWearablesHealthSDK:
     url: https://github.com/the-momentum/open_wearables_ios_sdk
     from: 0.13.0
+schemes:
+  PromopSync:
+    build:
+      targets:
+        PromopSync: all
+    test:
+      targets: [PromopSyncTests]
 targets:
   PromopSync:
     type: application
@@ -23,7 +30,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: Promop Sync
+        CFBundleDisplayName: PHRAME
         UILaunchScreen: {}
         NSHealthShareUsageDescription: Promop reads your Apple Health data so your care team can see your activity, sleep and vitals.
         NSHealthUpdateUsageDescription: Promop does not write to Apple Health.
@@ -44,3 +51,14 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ""   # set your Apple team ID
         PRODUCT_BUNDLE_IDENTIFIER: org.phrame.promopsync
+  PromopSyncTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: PromopSync
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        PRODUCT_BUNDLE_IDENTIFIER: org.phrame.promopsync.tests
