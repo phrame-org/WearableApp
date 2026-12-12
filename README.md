@@ -9,7 +9,11 @@ Promop serves the SDK's routes itself; see promop (phrame-org/promop) AGENTS.md,
 2. `brew install xcodegen && xcodegen` -> PromopSync.xcodeproj
 3. Open it, Signing & Capabilities: pick your team (set DEVELOPMENT_TEAM in project.yml to persist).
 4. Plug in an iPhone, Run. HealthKit sync needs a real device.
-5. In Promop: Wearables tab -> make a code -> enter host + code in the app.
+5. First launch walks through onboarding: pick the server (default `https://promop.phrame.org`, or any
+   other Promop address), create an account or sign in (either way Promop makes sure a patient record
+   exists), then choose the wearable. Apple Health connects straight away; Garmin, Oura and WHOOP are
+   finished in Promop's Wearables tab in a browser. The older route still works: Sync tab -> enter
+   host + a code made on the Wearables tab.
 
 ## Background sync: what happens and what iOS promises
 

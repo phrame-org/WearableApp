@@ -1,7 +1,13 @@
 import SwiftUI
 
 struct ContentView: View {
+    @EnvironmentObject var model: SyncModel
+
     var body: some View {
+        if model.onboarded { tabs } else { OnboardingView() }
+    }
+
+    private var tabs: some View {
         TabView {
             SyncView()
                 .tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
@@ -22,6 +28,9 @@ struct SyncView: View {
                 if model.connected {
                     Section(footer: Text("New data is sent in the background when iOS allows it, usually within a few hours while the phone is in use. iOS does not promise a time, cannot read Health data while the phone is locked, and stops waking the app if you swipe it away in the app switcher. Opening the app always sends what is new.")) {
                         Label("Connected to Promop", systemImage: "checkmark.circle.fill").foregroundColor(.green)
+                        Text([model.accountEmail, AccountAPI.normalized(model.host)?.replacingOccurrences(of: "https://", with: "")]
+                            .compactMap { $0 }.joined(separator: " · "))
+                            .font(.footnote).foregroundColor(.secondary)
                         if !model.progress.isEmpty { Text(model.progress).font(.footnote) }
                         if let sent = model.lastSent {
                             Text("Data last sent \(sent.formatted(date: .abbreviated, time: .shortened)).").font(.footnote)
@@ -45,11 +54,14 @@ struct SyncView: View {
                     }
                     Section { Button("Disconnect", role: .destructive) { model.disconnect() } }
                 } else {
+                    Section(footer: Text("Sign in or create an account, and pick your wearable.")) {
+                        Button("Set up with an account") { model.restartOnboarding() }
+                    }
                     Section(header: Text("Promop address")) {
                         TextField("https://…", text: $model.host)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
-                    Section(header: Text("Code"), footer: Text("Make a code on the Wearables tab in Promop. It works once and expires in 15 minutes.")) {
+                    Section(header: Text("Or connect with a code"), footer: Text("Make a code on the Wearables tab in Promop. It works once and expires in 15 minutes.")) {
                         TextField("8-character code", text: $model.code)
                             .textInputAutocapitalization(.characters).autocorrectionDisabled()
                     }
