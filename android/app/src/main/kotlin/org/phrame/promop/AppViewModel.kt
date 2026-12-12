@@ -1,0 +1,116 @@
+package org.phrame.promop
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+enum class Step { SERVER, ACCOUNT, DEVICE, GUIDE, CONNECTED }
+enum class Wearable(val label: String, val provider: String?) {
+    GARMIN("Garmin", "Garmin"), OURA("Oura Ring", "Oura"), WHOOP("WHOOP", "WHOOP"),
+    HEALTH_CONNECT("Android phone (Health Connect)", null), NONE("I don't have one yet", null),
+}
+
+/** All the app's state in one place: onboarding, the account, and what the Wearables tab shows. */
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val store: Store = PrefsStore(app)
+    private val api = PromopApi(store)
+
+    var onboarded by mutableStateOf(store.onboarded && store.userId != null); private set
+    var step by mutableStateOf(Step.SERVER); private set
+    var host by mutableStateOf(store.host)
+    var orgs by mutableStateOf<List<Organization>>(emptyList()); private set
+    var org by mutableStateOf<Organization?>(null)
+    var creating by mutableStateOf(true)
+    var wearable by mutableStateOf<Wearable?>(null); private set
+    var working by mutableStateOf(false); private set
+    var error by mutableStateOf(""); private set
+    var notice by mutableStateOf(""); private set
+    var email by mutableStateOf(store.email.orEmpty())
+
+    var summary by mutableStateOf<Summary?>(null); private set
+    var notes by mutableStateOf<Map<String, Note>>(emptyMap()); private set
+    var loadError by mutableStateOf(""); private set
+    var loading by mutableStateOf(false); private set
+
+    val accountEmail get() = store.email
+    val baseUrl get() = PromopApi.normalized(host)
+
+    private fun run(block: suspend () -> Unit) = viewModelScope.launch {
+        working = true; error = ""
+        try { block() } catch (e: ApiException) { error = e.message.orEmpty() } finally { working = false }
+    }
+
+    fun go(s: Step) { step = s; error = ""; notice = "" }
+    fun useDefaultHost() { host = PromopApi.DEFAULT_HOST }
+
+    fun chooseServer() {
+        val base = baseUrl ?: run { error = "That is not a valid address."; return }
+        run {
+            val found = api.organizations(base)
+            host = base; store.host = base
+            orgs = found; org = found.firstOrNull()
+            go(Step.ACCOUNT)
+        }
+    }
+
+    fun submitAccount(password: String, givenName: String, familyName: String) {
+        val base = baseUrl ?: return
+        val mail = email.trim().lowercase()
+        run {
+            if (creating) {
+                val o = org ?: throw ApiException("This server is not accepting new accounts. Ask the organization for an invitation.")
+                if (api.signUp(base, o, mail, password, givenName, familyName) == SignUpOutcome.VERIFY_EMAIL) {
+                    creating = false
+                    notice = "Account created. We emailed $mail: open the link in it, then sign in here."
+                    return@run
+                }
+            }
+            store.personId = api.signIn(base, mail, password)
+            store.email = mail
+            go(Step.DEVICE)
+        }
+    }
+
+    fun pickWearable(w: Wearable) {
+        wearable = w
+        when (w) {
+            Wearable.NONE -> finishOnboarding(connect = false)
+            else -> go(Step.GUIDE)
+        }
+    }
+
+    /** Makes a code for this account's record and redeems it, so this phone can read the summary. */
+    fun finishOnboarding(connect: Boolean = true) {
+        val base = baseUrl ?: return
+        run {
+            if (connect) api.redeem(base, api.makeCode(base))
+            store.onboarded = true
+            onboarded = true
+            load()
+        }
+    }
+
+    fun load() {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            loading = true; loadError = ""
+            try {
+                if (store.userId == null) api.redeem(base, api.makeCode(base))
+                summary = api.summary(base)
+                store.personId?.let { id -> notes = try { api.notes(base, id) } catch (_: ApiException) { emptyMap() } }
+            } catch (e: ApiException) { loadError = e.message.orEmpty() } finally { loading = false }
+        }
+    }
+
+    fun signOut() {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            api.signOut(base)
+            summary = null; notes = emptyMap(); onboarded = false; step = Step.SERVER
+        }
+    }
+}

@@ -15,6 +15,16 @@ Promop serves the SDK's routes itself; see promop (phrame-org/promop) AGENTS.md,
    finished in Promop's Wearables tab in a browser. The older route still works: Sync tab -> enter
    host + a code made on the Wearables tab.
 
+## Android (`android/`)
+A Kotlin / Jetpack Compose app that does the same onboarding (server, account, wearable) and shows
+the same Wearables tiles plus Promop's written recommendations. Garmin, Oura and WHOOP are connected on
+Promop itself; sending this phone's own data from Health Connect is not built yet. The calls both apps
+make are listed in [docs/api.md](docs/api.md).
+
+    cd android && gradle test assembleDebug      # APK in app/build/outputs/apk/debug/
+
+Open `android/` in Android Studio to run it on a phone.
+
 ## Background sync: what happens and what iOS promises
 
 The aim is that a patient's Apple Health values reach Promop at least once a day without
