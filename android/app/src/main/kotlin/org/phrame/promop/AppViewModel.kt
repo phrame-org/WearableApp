@@ -39,7 +39,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val accountEmail get() = store.email
     val baseUrl get() = PromopApi.normalized(host)
 
-    private fun run(block: suspend () -> Unit) = viewModelScope.launch {
+    private fun work(block: suspend () -> Unit) = viewModelScope.launch {
         working = true; error = ""
         try { block() } catch (e: ApiException) { error = e.message.orEmpty() } finally { working = false }
     }
@@ -48,8 +48,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun useDefaultHost() { host = PromopApi.DEFAULT_HOST }
 
     fun chooseServer() {
-        val base = baseUrl ?: run { error = "That is not a valid address."; return }
-        run {
+        val base = baseUrl ?: kotlin.run { error = "That is not a valid address."; return }
+        work {
             val found = api.organizations(base)
             host = base; store.host = base
             orgs = found; org = found.firstOrNull()
@@ -60,13 +60,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun submitAccount(password: String, givenName: String, familyName: String) {
         val base = baseUrl ?: return
         val mail = email.trim().lowercase()
-        run {
+        work {
             if (creating) {
                 val o = org ?: throw ApiException("This server is not accepting new accounts. Ask the organization for an invitation.")
                 if (api.signUp(base, o, mail, password, givenName, familyName) == SignUpOutcome.VERIFY_EMAIL) {
                     creating = false
                     notice = "Account created. We emailed $mail: open the link in it, then sign in here."
-                    return@run
+                    return@work
                 }
             }
             store.personId = api.signIn(base, mail, password)
@@ -86,7 +86,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Makes a code for this account's record and redeems it, so this phone can read the summary. */
     fun finishOnboarding(connect: Boolean = true) {
         val base = baseUrl ?: return
-        run {
+        work {
             if (connect) api.redeem(base, api.makeCode(base))
             store.onboarded = true
             onboarded = true
