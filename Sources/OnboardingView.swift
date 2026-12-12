@@ -51,7 +51,7 @@ struct OnboardingView: View {
                 if !error.isEmpty { Section { Text(error).font(.footnote).foregroundColor(.red) } }
                 if !notice.isEmpty { Section { Text(notice).font(.footnote) } }
             }
-            .navigationTitle("Welcome to Promop")
+            .navigationTitle("Welcome to PHRAME")
             .disabled(working)
             .overlay { if working { ProgressView().controlSize(.large) } }
         }

@@ -30,7 +30,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: Promop Sync
+        CFBundleDisplayName: PHRAME
         UILaunchScreen: {}
         NSHealthShareUsageDescription: Promop reads your Apple Health data so your care team can see your activity, sleep and vitals.
         NSHealthUpdateUsageDescription: Promop does not write to Apple Health.

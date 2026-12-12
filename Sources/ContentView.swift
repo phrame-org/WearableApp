@@ -94,7 +94,7 @@ struct SyncView: View {
                     }
                 }
             }
-            .navigationTitle("Promop Sync")
+            .navigationTitle("PHRAME")
         }
     }
 }
