@@ -21,3 +21,4 @@ and `android/app/src/test/.../PromopApiTest.kt` hold each app to it.
 | Start connecting | `POST <garmin\|oura\|whoop>/oauth/start/` | session | `{authorize_url}`. The consent page must be shown in a browser holding the same session cookie (the apps use an in-app web view); Promop then returns it to `/?<service>=connected\|denied\|in_use\|error` |
 | Disconnect | `DELETE <garmin\|oura\|whoop>/connection/` | session | `{disconnected, <service>_notified}` |
 | Sync now (Oura, WHOOP) | `POST <oura\|whoop>/sync/` | session | `{person_id}` -> `{samples_created, ...}`. Garmin pushes by itself |
+| Garmin full sync | `POST garmin/backfill/` | session | `{days: 1-90}` -> 202 `{requested: [...], failed: [...], days}`. Asks Garmin to push history to Promop's webhook; it arrives over the next minutes. 404 = no Garmin connection; 502 = Garmin refused every type |

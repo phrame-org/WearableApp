@@ -63,4 +63,24 @@ final class ConnectedAccountsTests: XCTestCase {
         XCTAssertEqual(StubProtocol.seen.last?.path, "/api/v1/whoop/sync/")
         XCTAssertEqual(StubProtocol.seen.last?.body["person_id"] as? Int, 6)
     }
+
+    func testFullSyncAsksPromopForNinetyDaysOfGarminHistory() async throws {
+        StubProtocol.handler = { _ in (202, ["requested": ["dailies", "sleeps", "hrv"], "failed": [], "days": 90]) }
+        let text = try await AccountAPI.fullSync(base: base, .garmin)
+        XCTAssertTrue(text.contains("90 days") && text.contains("3 kinds"))
+        XCTAssertEqual(StubProtocol.seen.first?.path, "/api/v1/garmin/backfill/")
+        XCTAssertEqual(StubProtocol.seen.first?.method, "POST")
+        XCTAssertEqual(StubProtocol.seen.first?.body["days"] as? Int, 90)
+    }
+
+    func testFullSyncExplainsAServerThatCannotYet() async {
+        StubProtocol.handler = { _ in (404, [:]) }
+        do { _ = try await AccountAPI.fullSync(base: base, .garmin); XCTFail("should throw") }
+        catch { XCTAssertTrue(error.localizedDescription.contains("not been updated")) }
+    }
+
+    func testOnlyGarminHasAFullSync() async {
+        do { _ = try await AccountAPI.fullSync(base: base, .oura); XCTFail("should throw") }
+        catch { XCTAssertTrue(StubProtocol.seen.isEmpty) }
+    }
 }

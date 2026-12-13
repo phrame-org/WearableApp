@@ -70,4 +70,31 @@ class ConnectedTest {
         assertEquals("/api/v1/whoop/sync/", r.path)
         assertTrue(r.body.readUtf8().contains("\"person_id\":6"))
     }
+
+    @Test fun fullSyncAsksPromopForNinetyDaysOfGarminHistory() = runTest {
+        reply(202, """{"requested":["dailies","sleeps","hrv"],"failed":[],"days":90}""")
+        val text = api.fullSync(base, Service.GARMIN)
+        assertTrue(text.contains("90 days") && text.contains("3 kinds"))
+        val r = server.takeRequest()
+        assertEquals("POST", r.method); assertEquals("/api/v1/garmin/backfill/", r.path)
+        assertTrue(r.body.readUtf8().contains("\"days\":90"))
+    }
+
+    @Test fun fullSyncExplainsAServerThatCannotYet() = runTest {
+        reply(404, "")
+        val e = runCatching { api.fullSync(base, Service.GARMIN) }.exceptionOrNull()
+        assertTrue(e!!.message!!.contains("not been updated"))
+    }
+
+    @Test fun fullSyncShowsPromopsOwnRefusal() = runTest {
+        reply(502, """{"error":"Garmin did not accept the request. It may already be sending this history; try again later."}""")
+        val e = runCatching { api.fullSync(base, Service.GARMIN) }.exceptionOrNull()
+        assertTrue(e!!.message!!.contains("already be sending"))
+    }
+
+    @Test fun onlyGarminHasAFullSync() = runTest {
+        val e = runCatching { api.fullSync(base, Service.OURA) }.exceptionOrNull()
+        assertTrue(e is ApiException)
+        assertEquals(0, server.requestCount)
+    }
 }

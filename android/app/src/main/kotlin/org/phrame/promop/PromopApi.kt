@@ -208,6 +208,19 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         }
     }
 
+    /**
+     * Garmin pushes only new data once connected, so history has to be asked for: Promop asks Garmin
+     * to push up to 90 days to its webhook. Returns a sentence for the screen.
+     */
+    suspend fun fullSync(base: String, s: Service, days: Int = 90): String {
+        if (s != Service.GARMIN) throw ApiException("${s.label} reads its history when you tap Sync now.")
+        val r = send(base, "/api/v1/garmin/backfill/", "POST", JSONObject().put("days", days))
+        if (r.code != 202) throw ApiException(
+            if (r.code == 404) "Promop has not been updated to send Garmin history yet." else failure(r.body, r.code), r.code)
+        val n = r.json()?.optJSONArray("requested")?.length() ?: 0
+        return "Garmin is sending the last $days days ($n kinds of data). It can take several minutes: tap Refresh on the main page after a while."
+    }
+
     /** The session cookies the consent page needs, to be handed to the web view. */
     fun sessionCookies(base: String): List<String> {
         val url = base.toHttpUrlOrNull() ?: return emptyList()
