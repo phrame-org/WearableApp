@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
 
 /** Settings: the account, and Garmin, Oura and WHOOP connected to Promop directly. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,6 +64,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     }
                 }
             }
+            item { HealthConnectCard(vm) }
             item {
                 TextButton({ vm.settingsOpen = false; vm.signOut() }) { Text("Sign out") }
             }
@@ -119,3 +121,41 @@ private fun ConsentDialog(vm: AppViewModel, service: Service, url: String, cooki
         }
     }
 }
+
+@Composable
+fun HealthConnectCard(vm: AppViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()
+    ) { granted -> if (granted.containsAll(HealthConnect.PERMISSIONS)) vm.syncHealth() else vm.healthPermissionDenied() }
+    val scope = rememberCoroutineScope()
+    Card {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Health Connect (backup)", style = MaterialTheme.typography.titleMedium)
+            when (vm.healthAvailability) {
+                HealthConnect.Availability.READY -> {
+                    Text("A backup source: it misses much of what Garmin, Oura and WHOOP record, so connect those above first. Sends the last 30 days of steps, sleep, heart rate and more that your watch and apps put in Health Connect.",
+                        style = MaterialTheme.typography.bodySmall)
+                    Button(enabled = vm.health != HealthState.SYNCING, onClick = {
+                        scope.launch {
+                            val hc = HealthConnect(context)
+                            if (hc.hasAllPermissions()) vm.syncHealth() else ask.launch(hc.toRequest)
+                        }
+                    }) { Text(if (vm.health == HealthState.SYNCING) "Syncing…" else "Sync Health Connect") }
+                }
+                HealthConnect.Availability.NEEDS_INSTALL -> {
+                    Text("Install or update Health Connect from Google Play, then come back.", style = MaterialTheme.typography.bodySmall)
+                    Button({
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("market://details?id=com.google.android.apps.healthdata")))
+                    }) { Text("Open Google Play") }
+                }
+                HealthConnect.Availability.UNSUPPORTED ->
+                    Text("Health Connect is not available on this phone.", style = MaterialTheme.typography.bodySmall)
+            }
+            if (vm.healthMessage.isNotEmpty()) Text(vm.healthMessage, style = MaterialTheme.typography.bodySmall,
+                color = if (vm.health == HealthState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
