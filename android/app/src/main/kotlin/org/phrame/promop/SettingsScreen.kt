@@ -92,6 +92,8 @@ private fun ConsentDialog(vm: AppViewModel, service: Service, url: String, cooki
     Dialog(onDismissRequest = { vm.cancelConsent() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column {
+                var problem by remember { mutableStateOf("") }
+                if (problem.isNotEmpty()) Text(problem, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp))
                 TopAppBar(title = { Text("Connect ${service.label}") }, navigationIcon = {
                     TextButton({ vm.cancelConsent() }) { Text("Cancel") }
                 })
@@ -99,6 +101,12 @@ private fun ConsentDialog(vm: AppViewModel, service: Service, url: String, cooki
                     WebView(ctx).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.setSupportMultipleWindows(false)
+                        // Garmin's sign-in runs in an embedded frame on another host, which needs
+                        // third-party cookies; and some login pages refuse the "; wv" web-view marker.
+                        settings.userAgentString = settings.userAgentString.replace("; wv", "")
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         CookieManager.getInstance().apply {
                             setAcceptCookie(true)
                             cookies.forEach { setCookie(base, it) }
@@ -113,6 +121,17 @@ private fun ConsentDialog(vm: AppViewModel, service: Service, url: String, cooki
                             }
                             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = check(r.url.toString())
                             override fun onPageStarted(v: WebView, u: String, f: Bitmap?) { check(u) }
+                            override fun onReceivedError(v: WebView, r: WebResourceRequest, e: android.webkit.WebResourceError) {
+                                if (r.isForMainFrame) problem = "The page could not load: ${e.description}"
+                            }
+                            override fun onReceivedHttpError(v: WebView, r: WebResourceRequest, e: android.webkit.WebResourceResponse) {
+                                if (r.isForMainFrame && e.statusCode >= 400) problem = "${service.label} answered ${e.statusCode}."
+                            }
+                        }
+                        webChromeClient = object : android.webkit.WebChromeClient() {
+                            override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                                android.util.Log.d("PhrameConsent", "${m.message()} (${m.sourceId()}:${m.lineNumber()})"); return true
+                            }
                         }
                         loadUrl(url)
                     }
