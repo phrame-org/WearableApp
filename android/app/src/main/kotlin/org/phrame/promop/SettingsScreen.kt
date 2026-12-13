@@ -55,6 +55,8 @@ fun SettingsScreen(vm: AppViewModel) {
                                     style = MaterialTheme.typography.bodySmall)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (s.hasSync) Button(enabled = !busy, onClick = { vm.syncService(s) }) { Text("Sync now") }
+                                    // Garmin sends only new days by itself; this asks it for the past 90.
+                                    if (!s.hasSync) Button(enabled = !busy, onClick = { vm.fullSync(s) }) { Text("Full sync") }
                                     OutlinedButton(enabled = !busy, onClick = { confirm = s }) { Text("Disconnect") }
                                 }
                             }

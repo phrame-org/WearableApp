@@ -80,6 +80,21 @@ extension AccountAPI {
         return o?["\(s.rawValue)_notified"] as? Bool ?? true
     }
 
+    /// Garmin pushes only new data once connected, so history has to be asked for: Promop asks
+    /// Garmin to push up to 90 days to its webhook. Returns a sentence for the screen.
+    static func fullSync(base: String, _ s: WearableService, days: Int = 90) async throws -> String {
+        guard s == .garmin else { throw AccountError.message("\(s.name) reads its history when you tap Sync now.") }
+        let (data, code) = try await send(base, "/api/v1/garmin/backfill/", method: "POST", body: ["days": days])
+        guard code == 202 else {
+            throw AccountError.message(code == 404 ? "Promop has not been updated to send Garmin history yet." : failure(data, code))
+        }
+        let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let n = (obj?["requested"] as? [Any])?.count ?? 0
+        let minutes = obj?["minutes"] as? Int ?? 0
+        let wait = minutes > 0 ? "about \(minutes) minutes" : "several minutes"
+        return "Asked Garmin for the last \(days) days (\(n) kinds of data). Garmin limits how fast it can send, so it takes \(wait): refresh the Wearables tab after a while."
+    }
+
     /// Reads the account's own record id (what a sync names).
     static func ownPersonId(base: String) async throws -> Int {
         let (data, code) = try await send(base, "/api/v1/user/", method: "GET")
@@ -138,6 +153,12 @@ final class ConnectedAccountsModel: ObservableObject {
         } catch { message[s] = error.localizedDescription }
     }
 
+    func fullSync(_ s: WearableService, base: String) async {
+        busy.insert(s); defer { busy.remove(s) }
+        do { message[s] = try await AccountAPI.fullSync(base: base, s) }
+        catch { message[s] = error.localizedDescription }
+    }
+
     func sync(_ s: WearableService, base: String) async {
         busy.insert(s); defer { busy.remove(s) }
         do { message[s] = try await AccountAPI.syncService(base: base, s); await refresh(base: base) }
@@ -194,6 +215,8 @@ struct SettingsView: View {
                 Text(st.lastSyncAt.map { "Last sync \($0)" } ?? "Nothing has been received yet.")
                     .font(.footnote).foregroundColor(.secondary)
                 if s.hasSync, let b = base { Button("Sync now") { Task { await accounts.sync(s, base: b) } }.disabled(busy) }
+                // Garmin sends only new days by itself; this asks it for the past 90.
+                if !s.hasSync, let b = base { Button("Full sync") { Task { await accounts.fullSync(s, base: b) } }.disabled(busy) }
                 Button("Disconnect", role: .destructive) { confirm = s }.disabled(busy)
                     .confirmationDialog("Disconnect your \(s.name) account? Data already received stays in your record.",
                                         isPresented: Binding(get: { confirm == s }, set: { if !$0 { confirm = nil } }),

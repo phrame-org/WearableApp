@@ -92,6 +92,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun fullSync(s: Service) {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            busy(s, true)
+            try { say(s, api.fullSync(base, s)) }
+            catch (e: ApiException) { say(s, e.message) } finally { busy(s, false) }
+        }
+    }
+
     fun syncService(s: Service) {
         val base = baseUrl ?: return
         viewModelScope.launch {
