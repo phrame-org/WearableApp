@@ -9,7 +9,7 @@ and `android/app/src/test/.../PromopApiTest.kt` hold each app to it.
 | Check the server | `GET orgs/signup-directory/` | none | `[{name, slug}]`; also the organizations that take sign-ups |
 | Sign up | `POST orgs/<slug>/patient-signup/` | none | `{email, password, given_name, family_name, own_app: true}` -> 201 `{person_id, email_verification_required}`; makes the patient record. 409 = account exists |
 | Sign in | `POST auth/login/` | none | `{username: email, password, own_app: true}`; sets a session cookie. 403 `email_not_verified` until the emailed link is used |
-| Patient record | `GET user/` | session | `{user: {person_id}}`; Promop makes a patient record on first call if the account has none. `person_id` null = clinical staff |
+| Patient record | `GET user/` | session | `{user: {person_id, own_patient_person_id}}`; Promop makes a patient record on first call if the account has none. Apps use `own_patient_person_id`, else `person_id`; both null = clinical staff with no patient record of their own |
 | Code for this phone | `POST open-wearables/invitation-code/` | session | `{time_zone}` -> 201 `{code}` (8 characters, 15 minutes) |
 | Redeem | `POST invitation-code/redeem` | none | `{code}` -> `{access_token, refresh_token, user_id}` |
 | Refresh | `POST token/refresh` | none | `{refresh_token}` -> `{access_token}` |

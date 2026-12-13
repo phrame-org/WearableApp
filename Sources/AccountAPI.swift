@@ -85,7 +85,8 @@ enum AccountAPI {
         guard code == 200 else { throw AccountError.message(failure(data, code)) }
         let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         let user = obj?["user"] as? [String: Any]
-        guard user?["person_id"] is NSNumber else {
+        // Staff accounts have no `person_id`, but may have their own patient record.
+        guard user?["own_patient_person_id"] is NSNumber || user?["person_id"] is NSNumber else {
             throw AccountError.message("This account is for clinical staff and has no patient record to attach a phone to.")
         }
     }

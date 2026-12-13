@@ -107,10 +107,12 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         val u = send(base, "/api/v1/user/")
         if (u.code != 200) throw ApiException(failure(u.body, u.code), u.code)
         val user = u.json()?.optJSONObject("user")
-        if (user == null || user.isNull("person_id") || !user.has("person_id")) {
+        // Staff accounts have no `person_id`, but may have their own patient record.
+        val key = listOf("own_patient_person_id", "person_id").firstOrNull { user != null && user.has(it) && !user.isNull(it) }
+        if (user == null || key == null) {
             throw ApiException("This account is for clinical staff and has no patient record to attach a phone to.")
         }
-        return user.getInt("person_id")
+        return user.getInt(key)
     }
 
     /** Asks Promop to email a reset link; it answers the same whether or not the address has an account. */

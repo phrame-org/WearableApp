@@ -103,6 +103,12 @@ class PromopApiTest {
         assertTrue(e!!.message!!.contains("verify your email"))
     }
 
+    @Test fun staffWithOwnPatientRecordIsAccepted() = runTest {
+        reply(200, "{}")
+        reply(200, """{"user":{"person_id":null,"own_patient_person_id":6}}""")
+        assertEquals(6, api.signIn(base, "staff@b.org", "pw"))
+    }
+
     @Test fun accountWithoutPatientRecordIsRefused() = runTest {
         reply(200, "{}")
         reply(200, """{"user":{"person_id":null}}""")
