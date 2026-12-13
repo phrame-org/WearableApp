@@ -12,7 +12,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -73,15 +77,63 @@ private fun NoteCard(note: Note) {
     }
 }
 
+/** One colour per device, the same on every tile. */
+fun sourceColor(key: String): Color = when (key.lowercase()) {
+    "oura" -> Color(0xFF7E57C2)
+    "whoop" -> Color(0xFFE53935)
+    "garmin" -> Color(0xFF1E88E5)
+    "apple" -> Color(0xFF43A047)
+    else -> Color(0xFF8D6E63)
+}
+
 @Composable
 private fun Tile(spec: Spec, metric: Metric?, modifier: Modifier) {
     val shown = metric.display(spec.digits)
+    val split = metric?.sources.orEmpty().filter { s -> s.days.any { it.inWindow } || s.number != null }
     Card(modifier.heightIn(min = 112.dp), shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(spec.label, style = MaterialTheme.typography.labelSmall, maxLines = 2)
             Text(shown ?: "—", style = MaterialTheme.typography.titleLarge, maxLines = 1)
             Text(if (shown == null) "No data" else spec.unit, style = MaterialTheme.typography.labelSmall)
-            Sparkline(metric?.days.orEmpty().filter { it.inWindow }.map { it.value }, Modifier.fillMaxWidth().height(28.dp))
+            if (split.size > 1) {
+                // One number and one line per device, each in its own colour.
+                split.forEach { s ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).background(sourceColor(s.key), CircleShape))
+                        Text("${s.label} ${s.number?.let { formatNumber(it, spec.digits) } ?: "—"}",
+                            style = MaterialTheme.typography.labelSmall, color = sourceColor(s.key), maxLines = 1)
+                    }
+                }
+                MultiSparkline(split.map { sourceColor(it.key) to it.days.filter { d -> d.inWindow } }, Modifier.fillMaxWidth().height(36.dp))
+            } else {
+                Sparkline(metric?.days.orEmpty().filter { it.inWindow }.map { it.value }, Modifier.fillMaxWidth().height(28.dp))
+            }
+        }
+    }
+}
+
+/** Several devices' daily values on one shared scale, so the lines can be compared. */
+@Composable
+fun MultiSparkline(series: List<Pair<Color, List<Day>>>, modifier: Modifier = Modifier) {
+    val all = series.flatMap { it.second }
+    if (all.size < 2) { Spacer(modifier); return }
+    val lo = all.minOf { it.value }; val hi = all.maxOf { it.value }; val span = (hi - lo).takeIf { it > 0 } ?: 1.0
+    val first = all.minOf { it.date.toEpochDay() }; val last = all.maxOf { it.date.toEpochDay() }
+    val days = (last - first).takeIf { it > 0 } ?: 1L
+    Canvas(modifier) {
+        series.forEach { (color, points) ->
+            val sorted = points.sortedBy { it.date }
+            val path = Path()
+            sorted.forEachIndexed { i, d ->
+                val x = size.width * (d.date.toEpochDay() - first) / days
+                val y = (size.height * (1 - (d.value - lo) / span)).toFloat()
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            if (sorted.size == 1) {   // a single day is a dot, not an invisible line
+                val d = sorted[0]
+                drawCircle(color, 4f, Offset(size.width * (d.date.toEpochDay() - first) / days,
+                    (size.height * (1 - (d.value - lo) / span)).toFloat()))
+            } else drawPath(path, color, style = Stroke(width = 3f))
         }
     }
 }

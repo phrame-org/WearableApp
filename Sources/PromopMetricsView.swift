@@ -152,7 +152,20 @@ private struct PromopTile: View {
                 Text("\u{2014}").font(.system(.title2, design: .rounded)).foregroundColor(.secondary)
                 Text("No data").font(.caption2).foregroundColor(.secondary)
             }
-            Sparkline(days: metric?.days ?? []).frame(height: 28)
+            let split = (metric?.sources ?? []).filter { $0.value != nil || $0.days.contains { $0.inWindow } }
+            if split.count > 1 {
+                // One number and one line per device, each in its own colour.
+                ForEach(split) { s in
+                    HStack(spacing: 6) {
+                        Circle().fill(SourceColor.of(s.source)).frame(width: 8, height: 8)
+                        Text("\(s.label) \(s.value?.text(digits: spec.digits) ?? "\u{2014}")")
+                            .font(.caption2).foregroundColor(SourceColor.of(s.source)).lineLimit(1)
+                    }
+                }
+                MultiSparkline(series: split).frame(height: 36)
+            } else {
+                Sparkline(days: metric?.days ?? []).frame(height: 28)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
@@ -160,6 +173,42 @@ private struct PromopTile: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityHint("Shows the chart")
+    }
+}
+
+/// One colour per device, the same on every tile and in the detail chart.
+enum SourceColor {
+    static func of(_ key: String) -> Color {
+        switch key.lowercased() {
+        case "oura": return Color(red: 0.49, green: 0.34, blue: 0.76)
+        case "whoop": return Color(red: 0.90, green: 0.22, blue: 0.21)
+        case "garmin": return Color(red: 0.12, green: 0.53, blue: 0.90)
+        case "apple": return Color(red: 0.26, green: 0.63, blue: 0.28)
+        default: return Color(red: 0.55, green: 0.43, blue: 0.39)
+        }
+    }
+}
+
+/// Several devices' daily values on one shared scale, so the lines can be compared.
+private struct MultiSparkline: View {
+    let series: [SummarySource]
+    private struct P: Identifiable { let id = UUID(); let key: String; let day: Date; let value: Double }
+    var body: some View {
+        let points = series.flatMap { s in
+            s.days.filter { $0.inWindow }.compactMap { d in d.day.map { P(key: s.source, day: $0, value: d.value) } }
+        }
+        if points.count >= 2 {
+            Chart(points) { p in
+                LineMark(x: .value("Day", p.day), y: .value("Value", p.value), series: .value("Device", p.key))
+                    .foregroundStyle(SourceColor.of(p.key))
+                PointMark(x: .value("Day", p.day), y: .value("Value", p.value))
+                    .foregroundStyle(SourceColor.of(p.key)).symbolSize(8)
+            }
+            .chartXAxis(.hidden).chartYAxis(.hidden)
+            .chartYScale(domain: .automatic(includesZero: false))
+        } else {
+            Color.clear
+        }
     }
 }
 
