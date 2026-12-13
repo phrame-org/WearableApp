@@ -15,14 +15,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 
 /** Settings: the account, and Garmin, Oura and WHOOP connected to Promop directly. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
+    // The consent page is a screen of its own, not a dialog: pages that size themselves to the
+    // viewport (Garmin's does) collapse to nothing in a web view whose height is not fixed.
+    vm.consent?.let { (s, url, cookies) -> ConsentScreen(vm, s, url, cookies); return }
     BackHandler { vm.settingsOpen = false }
     LaunchedEffect(Unit) { vm.refreshServices() }
     var confirm by remember { mutableStateOf<Service?>(null) }
@@ -77,7 +78,6 @@ fun SettingsScreen(vm: AppViewModel) {
             confirmButton = { TextButton({ confirm = null; vm.disconnectService(s) }) { Text("Disconnect") } },
             dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } })
     }
-    vm.consent?.let { (s, url, cookies) -> ConsentDialog(vm, s, url, cookies) }
 }
 
 /**
@@ -87,9 +87,10 @@ fun SettingsScreen(vm: AppViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun ConsentDialog(vm: AppViewModel, service: Service, url: String, cookies: List<String>) {
+private fun ConsentScreen(vm: AppViewModel, service: Service, url: String, cookies: List<String>) {
     val base = vm.baseUrl ?: return
-    Dialog(onDismissRequest = { vm.cancelConsent() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    BackHandler { vm.cancelConsent() }
+    run {
         Surface(Modifier.fillMaxSize()) {
             Column {
                 var problem by remember { mutableStateOf("") }
@@ -99,8 +100,11 @@ private fun ConsentDialog(vm: AppViewModel, service: Service, url: String, cooki
                 TopAppBar(title = { Text("Connect ${service.label}") }, navigationIcon = {
                     TextButton({ vm.cancelConsent() }) { Text("Cancel") }
                 })
-                AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
+                AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { ctx ->
                     WebView(ctx).apply {
+                        layoutParams = android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+                        WebView.setWebContentsDebuggingEnabled(true)   // lets a developer inspect the page over adb
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.javaScriptCanOpenWindowsAutomatically = true
