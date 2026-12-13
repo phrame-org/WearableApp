@@ -63,4 +63,10 @@ final class ConnectedAccountsTests: XCTestCase {
         XCTAssertEqual(StubProtocol.seen.last?.path, "/api/v1/whoop/sync/")
         XCTAssertEqual(StubProtocol.seen.last?.body["person_id"] as? Int, 6)
     }
+
+    func testEachDeviceHasItsOwnColourOnEveryTile() {
+        XCTAssertNotEqual(SourceColor.of("Oura"), SourceColor.of("Whoop"))
+        XCTAssertNotEqual(SourceColor.of("Garmin"), SourceColor.of("Oura"))
+        XCTAssertEqual(SourceColor.of("OURA"), SourceColor.of("oura"))
+    }
 }
