@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 
 /** Server, then an account (new or existing, either way with a patient record), then the wearable. */
@@ -20,6 +21,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun OnboardingScreen(vm: AppViewModel) {
     var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
     var given by remember { mutableStateOf("") }
     var family by remember { mutableStateOf("") }
     val context = LocalContext.current
@@ -58,8 +61,20 @@ fun OnboardingScreen(vm: AppViewModel) {
                     OutlinedTextField(vm.email, { vm.email = it }, Modifier.fillMaxWidth(), singleLine = true,
                         label = { Text("Email") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
                     OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(),
+                        label = { Text("Password") },
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                    if (vm.creating) {
+                        OutlinedTextField(confirm, { confirm = it }, Modifier.fillMaxWidth(), singleLine = true,
+                            label = { Text("Confirm password") },
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            isError = confirm.isNotEmpty() && confirm != password,
+                            supportingText = { if (confirm.isNotEmpty() && confirm != password) Text("Passwords do not match") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(showPassword, { showPassword = it }); Text("Show password")
+                    }
                     if (vm.creating && vm.orgs.size > 1) {
                         Text("Organization", style = MaterialTheme.typography.labelLarge)
                         vm.orgs.forEach { o ->
@@ -68,7 +83,8 @@ fun OnboardingScreen(vm: AppViewModel) {
                             }
                         }
                     }
-                    Button({ vm.submitAccount(password, given, family); }, enabled = vm.email.isNotBlank() && password.isNotEmpty() && !vm.working) {
+                    Button({ vm.submitAccount(password, given, family); }, enabled = vm.email.isNotBlank() && password.isNotEmpty() && !vm.working &&
+                        (!vm.creating || confirm == password)) {
                         Text(if (vm.creating) "Create account" else "Sign in")
                     }
                     TextButton({ vm.go(Step.SERVER) }) { Text("Change server") }
