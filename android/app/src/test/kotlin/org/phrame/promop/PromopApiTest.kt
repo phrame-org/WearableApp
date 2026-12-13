@@ -118,6 +118,22 @@ class PromopApiTest {
         assertTrue(server.takeRequest().getHeader("Cookie")!!.contains("sessionid=abc"))
     }
 
+    // forgot password
+
+    @Test fun passwordResetPostsTheEmail() = runTest {
+        reply(200, """{"detail":"If an account exists with that email, a reset link has been sent."}""")
+        api.requestPasswordReset(base, "a@b.org")
+        val req = server.takeRequest()
+        assertEquals("/api/v1/auth/request-reset/", req.path)
+        assertEquals("a@b.org", JSONObject(req.body.readUtf8()).getString("email"))
+    }
+
+    @Test fun passwordResetTooManyTries() = runTest {
+        reply(429, "{}")
+        val e = runCatching { api.requestPasswordReset(base, "a@b.org") }.exceptionOrNull()
+        assertTrue(e!!.message!!.contains("Too many"))
+    }
+
     // connecting this phone
 
     @Test fun makeCodeSendsTimeZone() = runTest {

@@ -87,6 +87,9 @@ fun OnboardingScreen(vm: AppViewModel) {
                         (!vm.creating || confirm == password)) {
                         Text(if (vm.creating) "Create account" else "Sign in")
                     }
+                    if (!vm.creating) {
+                        TextButton({ vm.forgotPassword() }, enabled = vm.email.isNotBlank() && !vm.working) { Text("Forgot password?") }
+                    }
                     TextButton({ vm.go(Step.SERVER) }) { Text("Change server") }
                 }
                 Step.DEVICE -> {

@@ -75,6 +75,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun forgotPassword() {
+        val base = baseUrl ?: return
+        val mail = email.trim().lowercase()
+        work {
+            api.requestPasswordReset(base, mail)
+            notice = "If an account exists for $mail, Promop has emailed a link. Open it to choose a new password, then sign in here."
+        }
+    }
+
     fun pickWearable(w: Wearable) {
         wearable = w
         when (w) {

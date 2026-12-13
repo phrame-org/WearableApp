@@ -113,6 +113,12 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         return user.getInt("person_id")
     }
 
+    /** Asks Promop to email a reset link; it answers the same whether or not the address has an account. */
+    suspend fun requestPasswordReset(base: String, email: String) {
+        val r = send(base, "/api/v1/auth/request-reset/", "POST", JSONObject().put("email", email))
+        if (r.code != 200) throw ApiException(failure(r.body, r.code), r.code)
+    }
+
     /** A one-time code for the signed-in member's own record. */
     suspend fun makeCode(base: String): String {
         val r = send(base, "/api/v1/open-wearables/invitation-code/", "POST",
