@@ -15,7 +15,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF1F6FEB))) {
-                if (vm.onboarded) WearablesScreen(vm) else OnboardingScreen(vm)
+                when {
+                    !vm.onboarded -> OnboardingScreen(vm)
+                    vm.settingsOpen -> SettingsScreen(vm)
+                    else -> WearablesScreen(vm)
+                }
             }
         }
     }

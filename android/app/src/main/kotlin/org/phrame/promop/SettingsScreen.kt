@@ -1,0 +1,121 @@
+package org.phrame.promop
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+/** Settings: the account, and Garmin, Oura and WHOOP connected to Promop directly. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(vm: AppViewModel) {
+    BackHandler { vm.settingsOpen = false }
+    LaunchedEffect(Unit) { vm.refreshServices() }
+    var confirm by remember { mutableStateOf<Service?>(null) }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Settings") }, navigationIcon = {
+            TextButton({ vm.settingsOpen = false }) { Text("Back") }
+        })
+    }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item {
+                Text("Account", style = MaterialTheme.typography.titleMedium)
+                Text(listOfNotNull(vm.accountEmail, vm.baseUrl?.removePrefix("https://")).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            item { Text("Connect a wearable", style = MaterialTheme.typography.titleMedium) }
+            items(Service.values().toList()) { s ->
+                val st = vm.services[s] ?: ConnectionStatus()
+                val busy = s in vm.serviceBusy
+                Card {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(s.label, style = MaterialTheme.typography.titleMedium)
+                        Text(s.blurb, style = MaterialTheme.typography.bodySmall)
+                        when {
+                            !st.configured -> Text("${s.label} is not set up on this server.", style = MaterialTheme.typography.bodySmall)
+                            st.connected -> {
+                                Text("Connected", color = MaterialTheme.colorScheme.primary)
+                                Text(st.lastSyncAt?.let { "Last sync $it" } ?: "Nothing has been received yet.",
+                                    style = MaterialTheme.typography.bodySmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (s.hasSync) Button(enabled = !busy, onClick = { vm.syncService(s) }) { Text("Sync now") }
+                                    OutlinedButton(enabled = !busy, onClick = { confirm = s }) { Text("Disconnect") }
+                                }
+                            }
+                            else -> Button(enabled = !busy, onClick = { vm.connectService(s) }) { Text("Connect ${s.label}") }
+                        }
+                        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        vm.serviceMessage[s]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+            item {
+                TextButton({ vm.settingsOpen = false; vm.signOut() }) { Text("Sign out") }
+            }
+        }
+    }
+    confirm?.let { s ->
+        AlertDialog(onDismissRequest = { confirm = null },
+            title = { Text("Disconnect ${s.label}?") },
+            text = { Text("Data already received stays in your record.") },
+            confirmButton = { TextButton({ confirm = null; vm.disconnectService(s) }) { Text("Disconnect") } },
+            dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } })
+    }
+    vm.consent?.let { (s, url, cookies) -> ConsentDialog(vm, s, url, cookies) }
+}
+
+/**
+ * Promop's consent flow in a web view that carries this app's session cookie: Promop finishes the
+ * connection only for the browser that holds the session, then sends it back to `/?garmin=…`.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun ConsentDialog(vm: AppViewModel, service: Service, url: String, cookies: List<String>) {
+    val base = vm.baseUrl ?: return
+    Dialog(onDismissRequest = { vm.cancelConsent() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column {
+                TopAppBar(title = { Text("Connect ${service.label}") }, navigationIcon = {
+                    TextButton({ vm.cancelConsent() }) { Text("Cancel") }
+                })
+                AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        CookieManager.getInstance().apply {
+                            setAcceptCookie(true)
+                            cookies.forEach { setCookie(base, it) }
+                            flush()
+                        }
+                        var finished = false
+                        webViewClient = object : WebViewClient() {
+                            private fun check(u: String): Boolean {
+                                val outcome = ConnectOutcome.parse(u, base, service) ?: return false
+                                if (!finished) { finished = true; vm.consentFinished(service, outcome) }
+                                return true
+                            }
+                            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = check(r.url.toString())
+                            override fun onPageStarted(v: WebView, u: String, f: Bitmap?) { check(u) }
+                        }
+                        loadUrl(url)
+                    }
+                })
+            }
+        }
+    }
+}

@@ -167,6 +167,53 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         }
     }
 
+    // Garmin, Oura, WHOOP
+
+    suspend fun connection(base: String, s: Service): ConnectionStatus {
+        val r = send(base, "/api/v1/${s.slug}/connection/")
+        val j = r.json()
+        if (r.code != 200 || j == null) throw ApiException(failure(r.body, r.code), r.code)
+        return ConnectionStatus(j.optBoolean("configured", true), j.optBoolean("connected"),
+            if (j.isNull("last_sync_at")) null else j.optString("last_sync_at").ifEmpty { null })
+    }
+
+    /** Promop's consent page for the signed-in patient; the consent is tied to this session's cookie. */
+    suspend fun startConnect(base: String, s: Service): String {
+        val r = send(base, "/api/v1/${s.slug}/oauth/start/", "POST", JSONObject())
+        val url = r.json()?.optString("authorize_url").orEmpty()
+        if (r.code != 200 || url.isEmpty()) throw ApiException(failure(r.body, r.code), r.code)
+        return url
+    }
+
+    /** True when the service was told to stop sending. */
+    suspend fun disconnect(base: String, s: Service): Boolean {
+        val r = send(base, "/api/v1/${s.slug}/connection/", "DELETE", JSONObject())
+        if (r.code != 200) throw ApiException(failure(r.body, r.code), r.code)
+        return r.json()?.optBoolean("${s.slug}_notified", true) ?: true
+    }
+
+    /** Oura and WHOOP read their days when asked. Returns a sentence for the screen. */
+    suspend fun syncService(base: String, s: Service): String {
+        val u = send(base, "/api/v1/user/")
+        val user = u.json()?.optJSONObject("user")
+        val key = listOf("own_patient_person_id", "person_id").firstOrNull { user != null && user.has(it) && !user.isNull(it) }
+        if (u.code != 200 || user == null || key == null) throw ApiException(failure(u.body, u.code), u.code)
+        val r = send(base, "/api/v1/${s.slug}/sync/", "POST", JSONObject().put("person_id", user.getInt(key)))
+        if (r.code !in 200..299) throw ApiException(failure(r.body, r.code), r.code)
+        val j = r.json()
+        return when {
+            j?.has("samples_created") == true -> j.getInt("samples_created").let { "Synced from ${s.label}: $it new value${if (it == 1) "" else "s"}." }
+            j?.optString("skipped") == "recent" -> "Already synced a moment ago."
+            else -> "Synced from ${s.label}."
+        }
+    }
+
+    /** The session cookies the consent page needs, to be handed to the web view. */
+    fun sessionCookies(base: String): List<String> {
+        val url = base.toHttpUrlOrNull() ?: return emptyList()
+        return http.cookieJar.loadForRequest(url).map { it.toString() }
+    }
+
     /** Sends Health Connect readings to this phone's record; refreshes the token once if it has expired. */
     suspend fun sync(base: String, bodies: List<JSONObject>) {
         val uid = store.userId

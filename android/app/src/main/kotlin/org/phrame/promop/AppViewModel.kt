@@ -42,6 +42,63 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val healthConnect = HealthConnect(app)
     val healthAvailability get() = healthConnect.availability
 
+    var settingsOpen by mutableStateOf(false)
+    var services by mutableStateOf<Map<Service, ConnectionStatus>>(emptyMap()); private set
+    var serviceMessage by mutableStateOf<Map<Service, String>>(emptyMap()); private set
+    var serviceBusy by mutableStateOf<Set<Service>>(emptySet()); private set
+    /** The consent page being shown in the web view, with the cookies it needs. */
+    var consent by mutableStateOf<Triple<Service, String, List<String>>?>(null); private set
+
+    private fun say(s: Service, text: String?) {
+        serviceMessage = if (text == null) serviceMessage - s else serviceMessage + (s to text)
+    }
+    private fun busy(s: Service, on: Boolean) { serviceBusy = if (on) serviceBusy + s else serviceBusy - s }
+
+    fun refreshServices() {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            Service.values().forEach { s ->
+                try { services = services + (s to api.connection(base, s)) } catch (_: ApiException) {}
+            }
+        }
+    }
+
+    fun connectService(s: Service) {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            busy(s, true); say(s, null)
+            try { consent = Triple(s, api.startConnect(base, s), api.sessionCookies(base)) }
+            catch (e: ApiException) { say(s, e.message) } finally { busy(s, false) }
+        }
+    }
+
+    fun cancelConsent() { consent = null }
+
+    fun consentFinished(s: Service, outcome: ConnectOutcome) {
+        consent = null; say(s, outcome.message(s)); refreshServices()
+    }
+
+    fun disconnectService(s: Service) {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            busy(s, true)
+            try {
+                say(s, if (api.disconnect(base, s)) "Your ${s.label} account is disconnected. ${s.label} has been told to stop sending data."
+                    else "Your ${s.label} account is disconnected here, but ${s.label} could not be told. Remove the app in ${s.label} to stop it sending.")
+                refreshServices()
+            } catch (e: ApiException) { say(s, e.message) } finally { busy(s, false) }
+        }
+    }
+
+    fun syncService(s: Service) {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            busy(s, true)
+            try { say(s, api.syncService(base, s)); refreshServices() }
+            catch (e: ApiException) { say(s, e.message) } finally { busy(s, false) }
+        }
+    }
+
     val accountEmail get() = store.email
     val baseUrl get() = PromopApi.normalized(host)
 
@@ -154,7 +211,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             HealthSyncWorker.cancel(getApplication())
             api.signOut(base)
-            summary = null; notes = emptyMap(); onboarded = false; step = Step.SERVER
+            summary = null; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
         }
     }
 }

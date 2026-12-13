@@ -113,7 +113,7 @@ enum AccountAPI {
 
     // MARK: Plumbing
 
-    private static func send(_ base: String, _ path: String, method: String? = nil,
+    static func send(_ base: String, _ path: String, method: String? = nil,
                              body: [String: Any]? = nil) async throws -> (Data, Int) {
         guard let url = URL(string: base + path) else { throw AccountError.message("That address is not valid.") }
         var req = URLRequest(url: url)

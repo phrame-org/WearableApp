@@ -17,3 +17,7 @@ and `android/app/src/test/.../PromopApiTest.kt` hold each app to it.
 | Recommendations | `GET patient-records/<person_id>/wearable-summaries/` | session | `{available, sections: {activity, sleep, body, cardiovascular: {summary, recommendations[]}}}` |
 | Sign out | `POST auth/logout/` | session | |
 | Health Connect sync (Android) | `POST sdk/users/<user_id>/sync` | phone token | `{provider: "health_connect", data: {records, sleep, workouts}}` -> 202. Records carry Health Connect ids so re-sending is harmless. Sent on a button tap (30 days) and every ~6 hours by a background worker (3 days) |
+| Wearable connection status | `GET <garmin\|oura\|whoop>/connection/` | session | `{configured, connected, last_sync_at}` |
+| Start connecting | `POST <garmin\|oura\|whoop>/oauth/start/` | session | `{authorize_url}`. The consent page must be shown in a browser holding the same session cookie (the apps use an in-app web view); Promop then returns it to `/?<service>=connected\|denied\|in_use\|error` |
+| Disconnect | `DELETE <garmin\|oura\|whoop>/connection/` | session | `{disconnected, <service>_notified}` |
+| Sync now (Oura, WHOOP) | `POST <oura\|whoop>/sync/` | session | `{person_id}` -> `{samples_created, ...}`. Garmin pushes by itself |
