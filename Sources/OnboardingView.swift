@@ -133,9 +133,23 @@ struct OnboardingView: View {
             Section {
                 Button(creating ? "Create account" : "Sign in") { Task { await submitAccount() } }
                     .disabled(email.isEmpty || password.isEmpty || (creating && confirm != password))
+                if !creating {
+                    Button("Forgot password?") { Task { await forgotPassword() } }
+                        .disabled(email.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
                 Button("Change server") { go(.server) }.foregroundColor(.secondary)
             }
         }
+    }
+
+    private func forgotPassword() async {
+        guard let base = AccountAPI.normalized(model.host) else { return }
+        let mail = email.trimmingCharacters(in: .whitespaces).lowercased()
+        working = true; error = ""; notice = ""; defer { working = false }
+        do {
+            try await AccountAPI.requestPasswordReset(base: base, email: mail)
+            notice = "If an account exists for \(mail), Promop has emailed a link. Open it to choose a new password, then sign in here."
+        } catch { self.error = error.localizedDescription }
     }
 
     private func submitAccount() async {

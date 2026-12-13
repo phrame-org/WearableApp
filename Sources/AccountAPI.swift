@@ -90,6 +90,13 @@ enum AccountAPI {
         }
     }
 
+    /// Asks Promop to email a reset link. It answers the same whether or not the address has an
+    /// account, so the app can only say a link was sent if there is one.
+    static func requestPasswordReset(base: String, email: String) async throws {
+        let (data, code) = try await send(base, "/api/v1/auth/request-reset/", body: ["email": email])
+        guard code == 200 else { throw AccountError.message(failure(data, code)) }
+    }
+
     /// A one-time code for the signed-in member's own record (what the web Wearables tab shows).
     static func makeCode(base: String) async throws -> String {
         let (data, code) = try await send(base, "/api/v1/open-wearables/invitation-code/",
