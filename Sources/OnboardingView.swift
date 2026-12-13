@@ -32,6 +32,7 @@ struct OnboardingView: View {
     @State private var creating = true
     @State private var email = ""
     @State private var password = ""
+    @State private var confirm = ""
     @State private var givenName = ""
     @State private var familyName = ""
     @State private var working = false
@@ -116,6 +117,13 @@ struct OnboardingView: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 SecureField("Password", text: $password)
                     .textContentType(creating ? .newPassword : .password)
+                if creating {
+                    SecureField("Confirm password", text: $confirm)
+                        .textContentType(.newPassword)
+                    if !confirm.isEmpty && confirm != password {
+                        Text("Passwords do not match").font(.footnote).foregroundColor(.red)
+                    }
+                }
                 if creating && orgs.count > 1 {
                     Picker("Organization", selection: $org) {
                         ForEach(orgs) { Text($0.name).tag(Optional($0)) }
@@ -124,10 +132,24 @@ struct OnboardingView: View {
             }
             Section {
                 Button(creating ? "Create account" : "Sign in") { Task { await submitAccount() } }
-                    .disabled(email.isEmpty || password.isEmpty)
+                    .disabled(email.isEmpty || password.isEmpty || (creating && confirm != password))
+                if !creating {
+                    Button("Forgot password?") { Task { await forgotPassword() } }
+                        .disabled(email.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
                 Button("Change server") { go(.server) }.foregroundColor(.secondary)
             }
         }
+    }
+
+    private func forgotPassword() async {
+        guard let base = AccountAPI.normalized(model.host) else { return }
+        let mail = email.trimmingCharacters(in: .whitespaces).lowercased()
+        working = true; error = ""; notice = ""; defer { working = false }
+        do {
+            try await AccountAPI.requestPasswordReset(base: base, email: mail)
+            notice = "If an account exists for \(mail), Promop has emailed a link. Open it to choose a new password, then sign in here."
+        } catch { self.error = error.localizedDescription }
     }
 
     private func submitAccount() async {
@@ -147,7 +169,7 @@ struct OnboardingView: View {
             } catch { self.error = error.localizedDescription; return }
         }
         if let message = await model.signIn(email: mail, password: password) { error = message; return }
-        password = ""
+        password = ""; confirm = ""
         go(.device)
     }
 

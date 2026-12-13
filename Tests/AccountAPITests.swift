@@ -145,6 +145,21 @@ final class AccountAPITests: XCTestCase {
         catch { XCTAssertTrue(error.localizedDescription.contains("no patient record")) }
     }
 
+    // MARK: forgot password
+
+    func testPasswordResetPostsTheEmail() async throws {
+        StubProtocol.handler = { _ in (200, ["detail": "If an account exists with that email, a reset link has been sent."]) }
+        try await AccountAPI.requestPasswordReset(base: base, email: "a@b.org")
+        XCTAssertEqual(StubProtocol.seen[0].path, "/api/v1/auth/request-reset/")
+        XCTAssertEqual(StubProtocol.seen[0].body["email"] as? String, "a@b.org")
+    }
+
+    func testPasswordResetTooManyTries() async {
+        StubProtocol.handler = { _ in (429, [:]) }
+        do { try await AccountAPI.requestPasswordReset(base: base, email: "a@b.org"); XCTFail("should throw") }
+        catch { XCTAssertTrue(error.localizedDescription.contains("Too many")) }
+    }
+
     // MARK: wearable code
 
     func testMakeCodeSendsTimeZoneAndReturnsCode() async throws {
