@@ -1,0 +1,219 @@
+package org.phrame.promop
+
+import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+
+class PromopApiTest {
+    private lateinit var server: MockWebServer
+    private lateinit var store: MemoryStore
+    private lateinit var api: PromopApi
+    private lateinit var base: String
+    private val org = Organization("Demo", "demo")
+
+    @Before fun setUp() {
+        server = MockWebServer().also { it.start() }
+        base = server.url("/").toString().trimEnd('/')
+        store = MemoryStore()
+        api = PromopApi(store)
+    }
+    @After fun tearDown() = server.shutdown()
+
+    private fun reply(code: Int, body: String) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
+
+    // server address
+
+    @Test fun defaultServerIsProduction() = assertEquals("https://promop.phrame.org", PromopApi.DEFAULT_HOST)
+
+    @Test fun normalizedAcceptsPickedServers() {
+        assertEquals("https://promop.example.org", PromopApi.normalized("promop.example.org"))
+        assertEquals("https://promop.example.org", PromopApi.normalized("  https://promop.example.org/ "))
+        assertEquals("http://localhost:8000", PromopApi.normalized("http://localhost:8000"))
+    }
+
+    @Test fun normalizedRejectsJunk() {
+        assertNull(PromopApi.normalized(""))
+        assertNull(PromopApi.normalized("   "))
+        assertNull(PromopApi.normalized("ftp://promop.example.org"))
+        assertNull(PromopApi.normalized("https://"))
+    }
+
+    @Test fun nonPromopServerIsRejected() = runTest {
+        reply(404, "{}")
+        val e = runCatching { api.organizations(base) }.exceptionOrNull()
+        assertTrue(e is ApiException && e.message!!.contains("Promop"))
+    }
+
+    @Test fun organizationsDecode() = runTest {
+        reply(200, """[{"name":"Demo","slug":"demo"}]""")
+        assertEquals(listOf(org), api.organizations(base))
+    }
+
+    // sign up
+
+    @Test fun signUpPostsToOrgAndAsksForVerification() = runTest {
+        reply(201, """{"person_id":7,"email_verification_required":true}""")
+        val out = api.signUp(base, org, "a@b.org", "pw", "A", "B")
+        assertEquals(SignUpOutcome.VERIFY_EMAIL, out)
+        val req = server.takeRequest()
+        assertEquals("/api/v1/orgs/demo/patient-signup/", req.path)
+        val body = JSONObject(req.body.readUtf8())
+        assertEquals("a@b.org", body.getString("email"))
+        assertEquals("A", body.getString("given_name"))
+        assertTrue(body.getBoolean("own_app"))
+    }
+
+    @Test fun signUpShowsFieldErrors() = runTest {
+        reply(400, """{"errors":{"password":["Too short."]}}""")
+        val e = runCatching { api.signUp(base, org, "a@b.org", "x", "", "") }.exceptionOrNull()
+        assertEquals("Too short.", e?.message)
+    }
+
+    @Test fun signUpExistingEmailSaysLogIn() = runTest {
+        reply(409, """{"error":"An account with this email already exists. Please log in instead."}""")
+        val e = runCatching { api.signUp(base, org, "a@b.org", "pw", "", "") }.exceptionOrNull()
+        assertTrue(e!!.message!!.contains("log in"))
+    }
+
+    // sign in and the patient record
+
+    @Test fun signInThenAsksForPatientRecord() = runTest {
+        reply(200, """{"message":"ok"}""")
+        reply(200, """{"user":{"person_id":42,"is_patient":true}}""")
+        assertEquals(42, api.signIn(base, "a@b.org", "pw"))
+        assertEquals("/api/v1/auth/login/", server.takeRequest().path)
+        assertEquals("/api/v1/user/", server.takeRequest().path)
+    }
+
+    @Test fun wrongPasswordStopsBeforeRecord() = runTest {
+        reply(401, """{"error":"Invalid credentials"}""")
+        val e = runCatching { api.signIn(base, "a@b.org", "bad") }.exceptionOrNull()
+        assertEquals("Email or password is not right.", e?.message)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun unverifiedEmailShowsServerMessage() = runTest {
+        reply(403, """{"error":"Please verify your email address before signing in.","code":"email_not_verified"}""")
+        val e = runCatching { api.signIn(base, "a@b.org", "pw") }.exceptionOrNull()
+        assertTrue(e!!.message!!.contains("verify your email"))
+    }
+
+    @Test fun staffWithOwnPatientRecordIsAccepted() = runTest {
+        reply(200, "{}")
+        reply(200, """{"user":{"person_id":null,"own_patient_person_id":6}}""")
+        assertEquals(6, api.signIn(base, "staff@b.org", "pw"))
+    }
+
+    @Test fun accountWithoutPatientRecordIsRefused() = runTest {
+        reply(200, "{}")
+        reply(200, """{"user":{"person_id":null}}""")
+        val e = runCatching { api.signIn(base, "doc@b.org", "pw") }.exceptionOrNull()
+        assertTrue(e!!.message!!.contains("no patient record"))
+    }
+
+    @Test fun sessionCookieIsSentOnLaterCalls() = runTest {
+        server.enqueue(MockResponse().setBody("{}").addHeader("Set-Cookie", "sessionid=abc; Path=/; Max-Age=3600"))
+        reply(200, """{"user":{"person_id":1}}""")
+        api.signIn(base, "a@b.org", "pw")
+        server.takeRequest()
+        assertTrue(server.takeRequest().getHeader("Cookie")!!.contains("sessionid=abc"))
+    }
+
+    // forgot password
+
+    @Test fun passwordResetPostsTheEmail() = runTest {
+        reply(200, """{"detail":"If an account exists with that email, a reset link has been sent."}""")
+        api.requestPasswordReset(base, "a@b.org")
+        val req = server.takeRequest()
+        assertEquals("/api/v1/auth/request-reset/", req.path)
+        assertEquals("a@b.org", JSONObject(req.body.readUtf8()).getString("email"))
+    }
+
+    @Test fun passwordResetTooManyTries() = runTest {
+        reply(429, "{}")
+        val e = runCatching { api.requestPasswordReset(base, "a@b.org") }.exceptionOrNull()
+        assertTrue(e!!.message!!.contains("Too many"))
+    }
+
+    // connecting this phone
+
+    @Test fun makeCodeSendsTimeZone() = runTest {
+        reply(201, """{"code":"ABCD1234"}""")
+        assertEquals("ABCD1234", api.makeCode(base))
+        val req = server.takeRequest()
+        assertEquals("/api/v1/open-wearables/invitation-code/", req.path)
+        assertTrue(JSONObject(req.body.readUtf8()).has("time_zone"))
+    }
+
+    @Test fun makeCodeWhenSignedOut() = runTest {
+        reply(403, "{}")
+        val e = runCatching { api.makeCode(base) }.exceptionOrNull()
+        assertTrue(e!!.message!!.contains("Sign in again"))
+    }
+
+    @Test fun redeemKeepsTokens() = runTest {
+        reply(200, """{"access_token":"a","refresh_token":"r","user_id":"u-1"}""")
+        api.redeem(base, " abcd1234 ")
+        assertEquals("ABCD1234", JSONObject(server.takeRequest().body.readUtf8()).getString("code"))
+        assertEquals(Triple("a", "r", "u-1"), Triple(store.accessToken, store.refreshToken, store.userId))
+    }
+
+    // reading data
+
+    private val summaryJson = """{"last_sync_at":"2026-01-01T10:00:00Z","coverage_ratio":0.8,"metrics":[
+        {"field":"median_daily_steps_30d","value":8123.0,"days":[{"date":"2026-01-01","value":8000,"in_window":true}]},
+        {"field":"activity_trend_30d","value":"insufficient_data","days":[]},
+        {"field":"body_mass_avg_30d","value":null,"days":[]}]}"""
+
+    @Test fun summaryRefreshesAnExpiredToken() = runTest {
+        store.userId = "u-1"; store.accessToken = "old"; store.refreshToken = "r"
+        reply(401, "{}")
+        reply(200, """{"access_token":"new"}""")
+        reply(200, summaryJson)
+        val s = api.summary(base)
+        assertEquals(8123.0, s.metrics["median_daily_steps_30d"]!!.number!!, 0.0)
+        assertEquals("new", store.accessToken)
+        assertEquals("Bearer old", server.takeRequest().getHeader("Authorization"))
+        assertEquals("/api/v1/token/refresh", server.takeRequest().path)
+        assertEquals("Bearer new", server.takeRequest().getHeader("Authorization"))
+    }
+
+    @Test fun summaryWithoutTokensAsksToSignIn() = runTest {
+        val e = runCatching { api.summary(base) }.exceptionOrNull()
+        assertTrue(e!!.message!!.contains("Sign in"))
+    }
+
+    @Test fun summaryRecordSwitchedOff() = runTest {
+        store.userId = "u-1"; store.accessToken = "a"
+        reply(403, "{}")
+        val e = runCatching { api.summary(base) }.exceptionOrNull()
+        assertTrue(e!!.message!!.contains("switched this record off"))
+    }
+
+    @Test fun summaryValuesDisplay() {
+        val s = Summary.parse(summaryJson)!!
+        assertEquals("8123", s.metrics["median_daily_steps_30d"].display(0))
+        assertEquals("Not enough data", s.metrics["activity_trend_30d"].display(0))
+        assertNull(s.metrics["body_mass_avg_30d"].display(1))
+        assertNull(s.metrics["missing"].display(1))
+    }
+
+    @Test fun notesDecodeAndAreEmptyWhenOff() = runTest {
+        reply(200, """{"available":true,"sections":{"sleep":{"summary":"Good.","recommendations":["Go to bed earlier"]}}}""")
+        val notes = api.notes(base, 42)
+        assertEquals(listOf("Go to bed earlier"), notes["sleep"]!!.recommendations)
+        assertEquals("/api/v1/patient-records/42/wearable-summaries/", server.takeRequest().path)
+        reply(200, """{"available":false,"sections":{}}""")
+        assertTrue(api.notes(base, 42).isEmpty())
+    }
+
+    @Test fun everyNoteSectionHasTiles() {
+        val keys = SECTIONS.mapNotNull { it.key }.toSet()
+        assertTrue(keys.containsAll(listOf("activity", "sleep", "body", "cardiovascular")))
+    }
+}

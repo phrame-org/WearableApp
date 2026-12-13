@@ -1,0 +1,282 @@
+package org.phrame.promop
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
+
+class ApiException(message: String, val code: Int = 0) : Exception(message)
+
+data class Organization(val name: String, val slug: String)
+enum class SignUpOutcome { VERIFY_EMAIL, READY }
+data class Note(val summary: String, val recommendations: List<String>)
+
+/** Keeps the session cookie Promop sets at sign-in, across launches. */
+class StoreCookieJar(private val store: Store) : CookieJar {
+    @Synchronized
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        val kept = load().filterNot { old -> cookies.any { it.name == old.name && it.domain == old.domain } }
+        val all = (kept + cookies).filter { it.expiresAt > System.currentTimeMillis() }
+        store.cookies = JSONArray(all.map { it.toString() + "|" + url }).toString()
+    }
+
+    @Synchronized
+    override fun loadForRequest(url: HttpUrl): List<Cookie> = load().filter { it.matches(url) }
+
+    private fun load(): List<Cookie> {
+        val raw = store.cookies ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val (c, u) = arr.getString(i).split("|", limit = 2)
+                u.toHttpUrlOrNull()?.let { Cookie.parse(it, c) }
+            }.filter { it.expiresAt > System.currentTimeMillis() }
+        } catch (_: Exception) { emptyList() }
+    }
+}
+
+/**
+ * Talks to a Promop server: sign up, sign in (a session cookie), a code for this phone's
+ * record, the 30-day summary (with the phone's own token) and the written recommendations
+ * (with the session). The same calls the iOS app makes; see docs/api.md.
+ */
+class PromopApi(private val store: Store, client: OkHttpClient? = null) {
+    private val http = (client ?: OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build())
+        .newBuilder().cookieJar(StoreCookieJar(store)).build()
+
+    private class Reply(val code: Int, val body: String) {
+        fun json(): JSONObject? = try { JSONObject(body) } catch (_: Exception) { null }
+        fun array(): JSONArray? = try { JSONArray(body) } catch (_: Exception) { null }
+    }
+
+    private suspend fun send(
+        base: String, path: String, method: String = "GET", body: JSONObject? = null, bearer: String? = null,
+    ): Reply = withContext(Dispatchers.IO) {
+        val b = Request.Builder().url(base + path).header("Accept", "application/json")
+        if (bearer != null) b.header("Authorization", "Bearer $bearer")
+        if (body != null) b.method(method.ifEmpty { "POST" }, body.toString().toRequestBody("application/json".toMediaType()))
+        else b.method(method, null)
+        try {
+            http.newCall(b.build()).execute().use { Reply(it.code, it.body?.string().orEmpty()) }
+        } catch (e: java.io.IOException) {
+            throw ApiException("Could not reach ${base.toHttpUrlOrNull()?.host ?: base}: ${e.message}")
+        }
+    }
+
+    // Server
+
+    suspend fun organizations(base: String): List<Organization> {
+        val r = send(base, "/api/v1/orgs/signup-directory/")
+        val arr = r.array()
+        if (r.code != 200 || arr == null) throw ApiException("That address did not answer like a Promop server (${r.code}).")
+        return (0 until arr.length()).map { arr.getJSONObject(it) }
+            .map { Organization(it.getString("name"), it.getString("slug")) }
+    }
+
+    // Account
+
+    suspend fun signUp(
+        base: String, org: Organization, email: String, password: String, givenName: String, familyName: String,
+    ): SignUpOutcome {
+        val r = send(base, "/api/v1/orgs/${org.slug}/patient-signup/", "POST", JSONObject()
+            .put("email", email).put("password", password).put("given_name", givenName)
+            .put("family_name", familyName).put("own_app", true))
+        if (r.code != 200 && r.code != 201) throw ApiException(failure(r.body, r.code), r.code)
+        return if (r.json()?.optBoolean("email_verification_required") == true) SignUpOutcome.VERIFY_EMAIL
+        else SignUpOutcome.READY
+    }
+
+    /** Signs in, then asks for the patient record (Promop makes one if the account has none). */
+    suspend fun signIn(base: String, email: String, password: String): Int {
+        val r = send(base, "/api/v1/auth/login/", "POST",
+            JSONObject().put("username", email).put("password", password).put("own_app", true))
+        if (r.code != 200) {
+            throw ApiException(if (r.code == 401) "Email or password is not right." else failure(r.body, r.code), r.code)
+        }
+        val u = send(base, "/api/v1/user/")
+        if (u.code != 200) throw ApiException(failure(u.body, u.code), u.code)
+        val user = u.json()?.optJSONObject("user")
+        // Staff accounts have no `person_id`, but may have their own patient record.
+        val key = listOf("own_patient_person_id", "person_id").firstOrNull { user != null && user.has(it) && !user.isNull(it) }
+        if (user == null || key == null) {
+            throw ApiException("This account is for clinical staff and has no patient record to attach a phone to.")
+        }
+        return user.getInt(key)
+    }
+
+    /** Asks Promop to email a reset link; it answers the same whether or not the address has an account. */
+    suspend fun requestPasswordReset(base: String, email: String) {
+        val r = send(base, "/api/v1/auth/request-reset/", "POST", JSONObject().put("email", email))
+        if (r.code != 200) throw ApiException(failure(r.body, r.code), r.code)
+    }
+
+    /** A one-time code for the signed-in member's own record. */
+    suspend fun makeCode(base: String): String {
+        val r = send(base, "/api/v1/open-wearables/invitation-code/", "POST",
+            JSONObject().put("time_zone", TimeZone.getDefault().id))
+        val code = r.json()?.optString("code").orEmpty()
+        if (r.code != 201 || code.isEmpty()) {
+            throw ApiException(if (r.code == 401 || r.code == 403) "Sign in again to connect this phone."
+            else failure(r.body, r.code), r.code)
+        }
+        return code
+    }
+
+    /** Exchanges the code for this phone's own tokens, which read the summary. */
+    suspend fun redeem(base: String, code: String) {
+        val r = send(base, "/api/v1/invitation-code/redeem", "POST", JSONObject().put("code", code.trim().uppercase()))
+        val j = r.json()
+        if (r.code != 200 || j == null) {
+            throw ApiException(if (r.code == 404) "That code is not valid or has expired." else failure(r.body, r.code), r.code)
+        }
+        store.userId = j.getString("user_id")
+        store.accessToken = j.getString("access_token")
+        store.refreshToken = j.getString("refresh_token")
+    }
+
+    suspend fun signOut(base: String) {
+        try { send(base, "/api/v1/auth/logout/", "POST", JSONObject()) } catch (_: ApiException) {}
+        store.clearAccount()
+    }
+
+    // Data
+
+    /** The 30-day aggregates, refreshing the token once if it has expired. */
+    suspend fun summary(base: String): Summary {
+        val uid = store.userId
+        if (uid == null || store.accessToken == null) throw ApiException("Not connected. Sign in again.")
+        val path = "/api/v1/sdk/users/$uid/wearable-summary/"
+        var r = send(base, path, bearer = store.accessToken)
+        if (r.code == 401 && refresh(base)) r = send(base, path, bearer = store.accessToken)
+        when (r.code) {
+            200 -> return Summary.parse(r.body) ?: throw ApiException("Promop sent a summary this app could not read.")
+            401 -> throw ApiException("Not signed in to Promop. Sign out and sign in again.", 401)
+            403 -> throw ApiException("Promop has switched this record off.", 403)
+            else -> throw ApiException("Promop answered ${r.code}.", r.code)
+        }
+    }
+
+    // Garmin, Oura, WHOOP
+
+    suspend fun connection(base: String, s: Service): ConnectionStatus {
+        val r = send(base, "/api/v1/${s.slug}/connection/")
+        val j = r.json()
+        if (r.code != 200 || j == null) throw ApiException(failure(r.body, r.code), r.code)
+        return ConnectionStatus(j.optBoolean("configured", true), j.optBoolean("connected"),
+            if (j.isNull("last_sync_at")) null else j.optString("last_sync_at").ifEmpty { null })
+    }
+
+    /** Promop's consent page for the signed-in patient; the consent is tied to this session's cookie. */
+    suspend fun startConnect(base: String, s: Service): String {
+        val r = send(base, "/api/v1/${s.slug}/oauth/start/", "POST", JSONObject())
+        val url = r.json()?.optString("authorize_url").orEmpty()
+        if (r.code != 200 || url.isEmpty()) throw ApiException(failure(r.body, r.code), r.code)
+        return url
+    }
+
+    /** True when the service was told to stop sending. */
+    suspend fun disconnect(base: String, s: Service): Boolean {
+        val r = send(base, "/api/v1/${s.slug}/connection/", "DELETE", JSONObject())
+        if (r.code != 200) throw ApiException(failure(r.body, r.code), r.code)
+        return r.json()?.optBoolean("${s.slug}_notified", true) ?: true
+    }
+
+    /** Oura and WHOOP read their days when asked. Returns a sentence for the screen. */
+    suspend fun syncService(base: String, s: Service): String {
+        val u = send(base, "/api/v1/user/")
+        val user = u.json()?.optJSONObject("user")
+        val key = listOf("own_patient_person_id", "person_id").firstOrNull { user != null && user.has(it) && !user.isNull(it) }
+        if (u.code != 200 || user == null || key == null) throw ApiException(failure(u.body, u.code), u.code)
+        val r = send(base, "/api/v1/${s.slug}/sync/", "POST", JSONObject().put("person_id", user.getInt(key)))
+        if (r.code !in 200..299) throw ApiException(failure(r.body, r.code), r.code)
+        val j = r.json()
+        return when {
+            j?.has("samples_created") == true -> j.getInt("samples_created").let { "Synced from ${s.label}: $it new value${if (it == 1) "" else "s"}." }
+            j?.optString("skipped") == "recent" -> "Already synced a moment ago."
+            else -> "Synced from ${s.label}."
+        }
+    }
+
+    /** The session cookies the consent page needs, to be handed to the web view. */
+    fun sessionCookies(base: String): List<String> {
+        val url = base.toHttpUrlOrNull() ?: return emptyList()
+        return http.cookieJar.loadForRequest(url).map { it.toString() }
+    }
+
+    /** Sends Health Connect readings to this phone's record; refreshes the token once if it has expired. */
+    suspend fun sync(base: String, bodies: List<JSONObject>) {
+        val uid = store.userId
+        if (uid == null || store.accessToken == null) throw ApiException("Not connected. Sign in again.")
+        val path = "/api/v1/sdk/users/$uid/sync"
+        for (body in bodies) {
+            var r = send(base, path, "POST", body, bearer = store.accessToken)
+            if (r.code == 401 && refresh(base)) r = send(base, path, "POST", body, bearer = store.accessToken)
+            if (r.code !in 200..299) throw ApiException(
+                if (r.code == 401) "Not signed in to Promop. Sign out and sign in again." else failure(r.body, r.code), r.code)
+        }
+    }
+
+    private suspend fun refresh(base: String): Boolean {
+        val token = store.refreshToken ?: return false
+        val r = send(base, "/api/v1/token/refresh", "POST", JSONObject().put("refresh_token", token))
+        val access = r.json()?.optString("access_token").orEmpty()
+        if (r.code != 200 || access.isEmpty()) return false
+        store.accessToken = access
+        return true
+    }
+
+    /** The note for each Wearables section, written by Claude on the server; empty when off. */
+    suspend fun notes(base: String, personId: Int): Map<String, Note> {
+        val r = send(base, "/api/v1/patient-records/$personId/wearable-summaries/")
+        val j = r.json()
+        if (r.code != 200 || j == null || !j.optBoolean("available")) return emptyMap()
+        val sections = j.optJSONObject("sections") ?: return emptyMap()
+        return sections.keys().asSequence().associateWith { k ->
+            val s = sections.getJSONObject(k)
+            val recs = s.optJSONArray("recommendations")
+            Note(s.optString("summary"), (0 until (recs?.length() ?: 0)).map { recs!!.getString(it) })
+        }
+    }
+
+    companion object {
+        const val DEFAULT_HOST = "https://promop.phrame.org"
+
+        /** The address as a base URL, or null when it is not an http(s) address. */
+        fun normalized(host: String): String? {
+            var s = host.trim()
+            if (s.isEmpty()) return null
+            if (!s.contains("://")) s = "https://$s"
+            s = s.trimEnd('/')
+            val url = s.toHttpUrlOrNull() ?: return null
+            return if (url.host.isNotEmpty()) s else null
+        }
+
+        /** The server's own words when it gave any, else the status. */
+        fun failure(body: String, code: Int): String {
+            try {
+                val o = JSONObject(body)
+                o.optJSONObject("errors")?.let { e ->
+                    val lines = e.keys().asSequence().flatMap { k ->
+                        val a = e.optJSONArray(k)
+                        (0 until (a?.length() ?: 0)).map { a!!.getString(it) }.asSequence()
+                    }.toList()
+                    if (lines.isNotEmpty()) return lines.joinToString(" ")
+                }
+                o.optString("error").takeIf { it.isNotEmpty() }?.let { return it }
+                o.optString("detail").takeIf { it.isNotEmpty() }?.let { return it }
+            } catch (_: Exception) {}
+            return if (code == 429) "Too many tries. Wait a few minutes and try again." else "Promop answered $code."
+        }
+    }
+}

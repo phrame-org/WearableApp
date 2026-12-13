@@ -130,6 +130,13 @@ final class AccountAPITests: XCTestCase {
         catch { XCTAssertTrue(error.localizedDescription.contains("verify your email")) }
     }
 
+    func testStaffWithOwnPatientRecordIsAccepted() async throws {
+        StubProtocol.handler = { req in
+            StubProtocol.path(req).hasSuffix("/user/") ? (200, ["user": ["person_id": NSNull(), "own_patient_person_id": 6]]) : (200, [:])
+        }
+        try await AccountAPI.signIn(base: base, email: "staff@b.org", password: "pw")
+    }
+
     func testSignInWithoutPatientRecordIsRefused() async {
         StubProtocol.handler = { req in
             StubProtocol.path(req).hasSuffix("/user/") ? (200, ["user": ["person_id": NSNull()]]) : (200, [:])

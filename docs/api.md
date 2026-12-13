@@ -1,0 +1,23 @@
+# Promop calls the apps make
+
+Both apps (iOS `Sources/`, Android `android/`) use the same Promop routes, all under `{host}/api/v1/`.
+Change one app's calls and this file together, so the two stay in step. Tests in `Tests/AccountAPITests.swift`
+and `android/app/src/test/.../PromopApiTest.kt` hold each app to it.
+
+| Step | Call | Auth | Notes |
+|---|---|---|---|
+| Check the server | `GET orgs/signup-directory/` | none | `[{name, slug}]`; also the organizations that take sign-ups |
+| Sign up | `POST orgs/<slug>/patient-signup/` | none | `{email, password, given_name, family_name, own_app: true}` -> 201 `{person_id, email_verification_required}`; makes the patient record. 409 = account exists |
+| Sign in | `POST auth/login/` | none | `{username: email, password, own_app: true}`; sets a session cookie. 403 `email_not_verified` until the emailed link is used |
+| Patient record | `GET user/` | session | `{user: {person_id, own_patient_person_id}}`; Promop makes a patient record on first call if the account has none. Apps use `own_patient_person_id`, else `person_id`; both null = clinical staff with no patient record of their own |
+| Code for this phone | `POST open-wearables/invitation-code/` | session | `{time_zone}` -> 201 `{code}` (8 characters, 15 minutes) |
+| Redeem | `POST invitation-code/redeem` | none | `{code}` -> `{access_token, refresh_token, user_id}` |
+| Refresh | `POST token/refresh` | none | `{refresh_token}` -> `{access_token}` |
+| Summary | `GET sdk/users/<user_id>/wearable-summary/` | phone token | 30-day aggregates and daily values; 401 -> refresh once; 403 = record off |
+| Recommendations | `GET patient-records/<person_id>/wearable-summaries/` | session | `{available, sections: {activity, sleep, body, cardiovascular: {summary, recommendations[]}}}` |
+| Sign out | `POST auth/logout/` | session | |
+| Health Connect sync (Android) | `POST sdk/users/<user_id>/sync` | phone token | `{provider: "health_connect", data: {records, sleep, workouts}}` -> 202. Records carry Health Connect ids so re-sending is harmless. Sent on a button tap (30 days) and every ~6 hours by a background worker (3 days) |
+| Wearable connection status | `GET <garmin\|oura\|whoop>/connection/` | session | `{configured, connected, last_sync_at}` |
+| Start connecting | `POST <garmin\|oura\|whoop>/oauth/start/` | session | `{authorize_url}`. The consent page must be shown in a browser holding the same session cookie (the apps use an in-app web view); Promop then returns it to `/?<service>=connected\|denied\|in_use\|error` |
+| Disconnect | `DELETE <garmin\|oura\|whoop>/connection/` | session | `{disconnected, <service>_notified}` |
+| Sync now (Oura, WHOOP) | `POST <oura\|whoop>/sync/` | session | `{person_id}` -> `{samples_created, ...}`. Garmin pushes by itself |

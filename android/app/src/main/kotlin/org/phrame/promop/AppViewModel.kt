@@ -1,0 +1,217 @@
+package org.phrame.promop
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+enum class HealthState { IDLE, NEEDS_PERMISSION, SYNCING, DONE, FAILED }
+enum class Step { SERVER, ACCOUNT, DEVICE, GUIDE, CONNECTED }
+enum class Wearable(val label: String, val provider: String?) {
+    GARMIN("Garmin", "Garmin"), OURA("Oura Ring", "Oura"), WHOOP("WHOOP", "WHOOP"),
+    HEALTH_CONNECT("Android phone (Health Connect)", null), NONE("I don't have one yet", null),
+}
+
+/** All the app's state in one place: onboarding, the account, and what the Wearables tab shows. */
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val store: Store = PrefsStore(app)
+    private val api = PromopApi(store)
+
+    var onboarded by mutableStateOf(store.onboarded && store.userId != null); private set
+    var step by mutableStateOf(Step.SERVER); private set
+    var host by mutableStateOf(store.host)
+    var orgs by mutableStateOf<List<Organization>>(emptyList()); private set
+    var org by mutableStateOf<Organization?>(null)
+    var creating by mutableStateOf(true)
+    var wearable by mutableStateOf<Wearable?>(null); private set
+    var working by mutableStateOf(false); private set
+    var error by mutableStateOf(""); private set
+    var notice by mutableStateOf(""); private set
+    var email by mutableStateOf(store.email.orEmpty())
+
+    var summary by mutableStateOf<Summary?>(null); private set
+    var notes by mutableStateOf<Map<String, Note>>(emptyMap()); private set
+    var loadError by mutableStateOf(""); private set
+    var loading by mutableStateOf(false); private set
+
+    var health by mutableStateOf(HealthState.IDLE); private set
+    var healthMessage by mutableStateOf(""); private set
+    private val healthConnect = HealthConnect(app)
+    val healthAvailability get() = healthConnect.availability
+
+    var settingsOpen by mutableStateOf(false)
+    var services by mutableStateOf<Map<Service, ConnectionStatus>>(emptyMap()); private set
+    var serviceMessage by mutableStateOf<Map<Service, String>>(emptyMap()); private set
+    var serviceBusy by mutableStateOf<Set<Service>>(emptySet()); private set
+    /** The consent page being shown in the web view, with the cookies it needs. */
+    var consent by mutableStateOf<Triple<Service, String, List<String>>?>(null); private set
+
+    private fun say(s: Service, text: String?) {
+        serviceMessage = if (text == null) serviceMessage - s else serviceMessage + (s to text)
+    }
+    private fun busy(s: Service, on: Boolean) { serviceBusy = if (on) serviceBusy + s else serviceBusy - s }
+
+    fun refreshServices() {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            Service.values().forEach { s ->
+                try { services = services + (s to api.connection(base, s)) } catch (_: ApiException) {}
+            }
+        }
+    }
+
+    fun connectService(s: Service) {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            busy(s, true); say(s, null)
+            try { consent = Triple(s, api.startConnect(base, s), api.sessionCookies(base)) }
+            catch (e: ApiException) { say(s, e.message) } finally { busy(s, false) }
+        }
+    }
+
+    fun cancelConsent() { consent = null }
+
+    fun consentFinished(s: Service, outcome: ConnectOutcome) {
+        consent = null; say(s, outcome.message(s)); refreshServices()
+    }
+
+    fun disconnectService(s: Service) {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            busy(s, true)
+            try {
+                say(s, if (api.disconnect(base, s)) "Your ${s.label} account is disconnected. ${s.label} has been told to stop sending data."
+                    else "Your ${s.label} account is disconnected here, but ${s.label} could not be told. Remove the app in ${s.label} to stop it sending.")
+                refreshServices()
+            } catch (e: ApiException) { say(s, e.message) } finally { busy(s, false) }
+        }
+    }
+
+    fun syncService(s: Service) {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            busy(s, true)
+            try { say(s, api.syncService(base, s)); refreshServices() }
+            catch (e: ApiException) { say(s, e.message) } finally { busy(s, false) }
+        }
+    }
+
+    val accountEmail get() = store.email
+    val baseUrl get() = PromopApi.normalized(host)
+
+    private fun work(block: suspend () -> Unit) = viewModelScope.launch {
+        working = true; error = ""
+        try { block() } catch (e: ApiException) { error = e.message.orEmpty() } finally { working = false }
+    }
+
+    fun go(s: Step) { step = s; error = ""; notice = "" }
+    fun useDefaultHost() { host = PromopApi.DEFAULT_HOST }
+
+    fun chooseServer() {
+        val base = baseUrl ?: kotlin.run { error = "That is not a valid address."; return }
+        work {
+            val found = api.organizations(base)
+            host = base; store.host = base
+            orgs = found; org = found.firstOrNull()
+            go(Step.ACCOUNT)
+        }
+    }
+
+    fun submitAccount(password: String, givenName: String, familyName: String) {
+        val base = baseUrl ?: return
+        val mail = email.trim().lowercase()
+        work {
+            if (creating) {
+                val o = org ?: throw ApiException("This server is not accepting new accounts. Ask the organization for an invitation.")
+                if (api.signUp(base, o, mail, password, givenName, familyName) == SignUpOutcome.VERIFY_EMAIL) {
+                    creating = false
+                    notice = "Account created. We emailed $mail: open the link in it, then sign in here."
+                    return@work
+                }
+            }
+            store.personId = api.signIn(base, mail, password)
+            store.email = mail
+            go(Step.DEVICE)
+        }
+    }
+
+    fun forgotPassword() {
+        val base = baseUrl ?: return
+        val mail = email.trim().lowercase()
+        work {
+            api.requestPasswordReset(base, mail)
+            notice = "If an account exists for $mail, Promop has emailed a link. Open it to choose a new password, then sign in here."
+        }
+    }
+
+    fun pickWearable(w: Wearable) {
+        wearable = w
+        when (w) {
+            Wearable.NONE -> finishOnboarding(connect = false)
+            else -> go(Step.GUIDE)
+        }
+    }
+
+    /** Makes a code for this account's record and redeems it, so this phone can read the summary. */
+    fun finishOnboarding(connect: Boolean = true) {
+        val base = baseUrl ?: return
+        work {
+            if (connect) api.redeem(base, api.makeCode(base))
+            store.onboarded = true
+            onboarded = true
+            load()
+        }
+    }
+
+    fun load() {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            loading = true; loadError = ""
+            try {
+                if (store.userId == null) api.redeem(base, api.makeCode(base))
+                summary = api.summary(base)
+                store.personId?.let { id -> notes = try { api.notes(base, id) } catch (_: ApiException) { emptyMap() } }
+            } catch (e: ApiException) { loadError = e.message.orEmpty() } finally { loading = false }
+        }
+    }
+
+    /** Reads the last 30 days from Health Connect and sends them to this phone's record. */
+    fun syncHealth() {
+        val base = baseUrl ?: return
+        if (health == HealthState.SYNCING) return
+        viewModelScope.launch {
+            health = HealthState.SYNCING; healthMessage = ""
+            try {
+                if (store.userId == null) api.redeem(base, api.makeCode(base))
+                val data = healthConnect.read()
+                val bodies = HealthPayload.bodies(data.records, data.sleep, data.workouts)
+                api.sync(base, bodies)
+                HealthSyncWorker.schedule(getApplication())
+                health = HealthState.DONE
+                healthMessage = "Sent ${data.records.size + data.sleep.size + data.workouts.size} readings from Health Connect."
+                load()
+            } catch (e: ApiException) {
+                health = HealthState.FAILED; healthMessage = e.message.orEmpty()
+            } catch (e: SecurityException) {
+                health = HealthState.NEEDS_PERMISSION; healthMessage = "Allow PHRAME to read Health Connect first."
+            } catch (e: Exception) {
+                health = HealthState.FAILED; healthMessage = "Health Connect could not be read: ${e.message}"
+            }
+        }
+    }
+
+    fun needHealthPermission() { health = HealthState.NEEDS_PERMISSION }
+    fun healthPermissionDenied() { health = HealthState.FAILED; healthMessage = "Permission was not granted, so nothing was read." }
+
+    fun signOut() {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            HealthSyncWorker.cancel(getApplication())
+            api.signOut(base)
+            summary = null; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
+        }
+    }
+}

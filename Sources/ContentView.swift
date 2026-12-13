@@ -13,6 +13,8 @@ struct ContentView: View {
                 .tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
             WearablesView()
                 .tabItem { Label("Wearables", systemImage: "waveform.path.ecg") }
+            SettingsView()
+                .tabItem { Label("Settings", systemImage: "gearshape") }
         }
     }
 }
