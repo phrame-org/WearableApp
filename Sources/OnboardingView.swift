@@ -32,6 +32,7 @@ struct OnboardingView: View {
     @State private var creating = true
     @State private var email = ""
     @State private var password = ""
+    @State private var confirm = ""
     @State private var givenName = ""
     @State private var familyName = ""
     @State private var working = false
@@ -116,6 +117,13 @@ struct OnboardingView: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 SecureField("Password", text: $password)
                     .textContentType(creating ? .newPassword : .password)
+                if creating {
+                    SecureField("Confirm password", text: $confirm)
+                        .textContentType(.newPassword)
+                    if !confirm.isEmpty && confirm != password {
+                        Text("Passwords do not match").font(.footnote).foregroundColor(.red)
+                    }
+                }
                 if creating && orgs.count > 1 {
                     Picker("Organization", selection: $org) {
                         ForEach(orgs) { Text($0.name).tag(Optional($0)) }
@@ -124,7 +132,7 @@ struct OnboardingView: View {
             }
             Section {
                 Button(creating ? "Create account" : "Sign in") { Task { await submitAccount() } }
-                    .disabled(email.isEmpty || password.isEmpty)
+                    .disabled(email.isEmpty || password.isEmpty || (creating && confirm != password))
                 Button("Change server") { go(.server) }.foregroundColor(.secondary)
             }
         }
@@ -147,7 +155,7 @@ struct OnboardingView: View {
             } catch { self.error = error.localizedDescription; return }
         }
         if let message = await model.signIn(email: mail, password: password) { error = message; return }
-        password = ""
+        password = ""; confirm = ""
         go(.device)
     }
 
