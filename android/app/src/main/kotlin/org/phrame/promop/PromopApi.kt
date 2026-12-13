@@ -220,8 +220,11 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         val r = send(base, "/api/v1/garmin/backfill/", "POST", JSONObject().put("days", days))
         if (r.code != 202) throw ApiException(
             if (r.code == 404) "Promop has not been updated to send Garmin history yet." else failure(r.body, r.code), r.code)
-        val n = r.json()?.optJSONArray("requested")?.length() ?: 0
-        return "Garmin is sending the last $days days ($n kinds of data). It can take several minutes: tap Refresh on the main page after a while."
+        val j = r.json()
+        val n = j?.optJSONArray("requested")?.length() ?: 0
+        val minutes = j?.optInt("minutes", 0) ?: 0
+        val wait = if (minutes > 0) "about $minutes minutes" else "several minutes"
+        return "Asked Garmin for the last $days days ($n kinds of data). Garmin limits how fast it can send, so it takes $wait: tap Refresh on the main page after a while."
     }
 
     /** The session cookies the consent page needs, to be handed to the web view. */

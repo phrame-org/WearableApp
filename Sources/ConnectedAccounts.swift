@@ -88,8 +88,11 @@ extension AccountAPI {
         guard code == 202 else {
             throw AccountError.message(code == 404 ? "Promop has not been updated to send Garmin history yet." : failure(data, code))
         }
-        let n = ((try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["requested"] as? [Any])?.count ?? 0
-        return "Garmin is sending the last \(days) days (\(n) kinds of data). It can take several minutes: refresh the Wearables tab after a while."
+        let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let n = (obj?["requested"] as? [Any])?.count ?? 0
+        let minutes = obj?["minutes"] as? Int ?? 0
+        let wait = minutes > 0 ? "about \(minutes) minutes" : "several minutes"
+        return "Asked Garmin for the last \(days) days (\(n) kinds of data). Garmin limits how fast it can send, so it takes \(wait): refresh the Wearables tab after a while."
     }
 
     /// Reads the account's own record id (what a sync names).
