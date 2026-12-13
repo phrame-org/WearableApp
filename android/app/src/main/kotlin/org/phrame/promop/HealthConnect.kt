@@ -1,0 +1,71 @@
+package org.phrame.promop
+
+import android.content.Context
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.*
+import androidx.health.connect.client.request.ReadRecordsRequest
+import androidx.health.connect.client.time.TimeRangeFilter
+import java.time.Duration
+import java.time.Instant
+import kotlin.reflect.KClass
+
+/** Reads the last days of Health Connect data the patient allowed, as Promop's record names. */
+class HealthConnect(private val context: Context) {
+    enum class Availability { READY, NEEDS_INSTALL, UNSUPPORTED }
+
+    val availability: Availability
+        get() = when (HealthConnectClient.getSdkStatus(context)) {
+            HealthConnectClient.SDK_AVAILABLE -> Availability.READY
+            HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> Availability.NEEDS_INSTALL
+            else -> Availability.UNSUPPORTED
+        }
+
+    private val client by lazy { HealthConnectClient.getOrCreate(context) }
+
+    suspend fun hasAllPermissions() = client.permissionController.getGrantedPermissions().containsAll(PERMISSIONS)
+
+    class Result(val records: List<HcRecord>, val sleep: List<HcSleep>, val workouts: List<HcWorkout>)
+
+    suspend fun read(days: Long = 30, now: Instant = Instant.now()): Result {
+        val range = TimeRangeFilter.between(now.minus(Duration.ofDays(days)), now)
+        val rec = mutableListOf<HcRecord>()
+        suspend fun <T : Record> each(type: KClass<T>, use: (T) -> Unit) {
+            var token: String? = null
+            do {
+                val r = client.readRecords(ReadRecordsRequest(type, range, pageSize = 1000, pageToken = token))
+                r.records.forEach(use)
+                token = r.pageToken?.takeIf { it.isNotEmpty() }
+            } while (token != null)
+        }
+        each(StepsRecord::class) { rec += HcRecord("STEP_COUNT", it.metadata.id, it.startTime, it.endTime, it.count.toDouble(), "count", it.startZoneOffset) }
+        each(RestingHeartRateRecord::class) { rec += HcRecord("RESTING_HEART_RATE", it.metadata.id, it.time, null, it.beatsPerMinute.toDouble(), "bpm", it.zoneOffset) }
+        each(HeartRateVariabilityRmssdRecord::class) { rec += HcRecord("HEART_RATE_VARIABILITY", it.metadata.id, it.time, null, it.heartRateVariabilityMillis, "ms", it.zoneOffset) }
+        each(OxygenSaturationRecord::class) { rec += HcRecord("OXYGEN_SATURATION", it.metadata.id, it.time, null, it.percentage.value, "%", it.zoneOffset) }
+        each(RespiratoryRateRecord::class) { rec += HcRecord("RESPIRATORY_RATE", it.metadata.id, it.time, null, it.rate, "breaths/min", it.zoneOffset) }
+        each(Vo2MaxRecord::class) { rec += HcRecord("VO2_MAX", it.metadata.id, it.time, null, it.vo2MillilitersPerMinuteKilogram, "mL/min/kg", it.zoneOffset) }
+        each(FloorsClimbedRecord::class) { rec += HcRecord("FLOORS_CLIMBED", it.metadata.id, it.startTime, it.endTime, it.floors, "count", it.startZoneOffset) }
+        each(ActiveCaloriesBurnedRecord::class) { rec += HcRecord("ACTIVE_CALORIES_BURNED", it.metadata.id, it.startTime, it.endTime, it.energy.inKilocalories, "kcal", it.startZoneOffset) }
+        each(WeightRecord::class) { rec += HcRecord("WEIGHT", it.metadata.id, it.time, null, it.weight.inKilograms, "kg", it.zoneOffset) }
+
+        val sleep = mutableListOf<HcSleep>()
+        each(SleepSessionRecord::class) { s ->
+            if (s.stages.isEmpty()) sleep += HcSleep(s.metadata.id, "sleeping", s.startTime, s.endTime, s.startZoneOffset)
+            else s.stages.forEachIndexed { i, st ->
+                sleep += HcSleep("${s.metadata.id}#$i", HealthPayload.stageName(st.stage), st.startTime, st.endTime, s.startZoneOffset)
+            }
+        }
+        val workouts = mutableListOf<HcWorkout>()
+        each(ExerciseSessionRecord::class) { workouts += HcWorkout(it.metadata.id, it.startTime, it.endTime, it.startZoneOffset) }
+        return Result(rec, sleep, workouts)
+    }
+
+    companion object {
+        val PERMISSIONS: Set<String> = setOf(
+            StepsRecord::class, RestingHeartRateRecord::class, HeartRateVariabilityRmssdRecord::class,
+            OxygenSaturationRecord::class, RespiratoryRateRecord::class, Vo2MaxRecord::class,
+            FloorsClimbedRecord::class, ActiveCaloriesBurnedRecord::class, WeightRecord::class,
+            SleepSessionRecord::class, ExerciseSessionRecord::class,
+        ).map { HealthPermission.getReadPermission(it) }.toSet()
+    }
+}

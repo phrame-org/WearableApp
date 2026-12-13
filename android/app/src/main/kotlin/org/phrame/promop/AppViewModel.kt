@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
+enum class HealthState { IDLE, NEEDS_PERMISSION, SYNCING, DONE, FAILED }
 enum class Step { SERVER, ACCOUNT, DEVICE, GUIDE, CONNECTED }
 enum class Wearable(val label: String, val provider: String?) {
     GARMIN("Garmin", "Garmin"), OURA("Oura Ring", "Oura"), WHOOP("WHOOP", "WHOOP"),
@@ -35,6 +36,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var notes by mutableStateOf<Map<String, Note>>(emptyMap()); private set
     var loadError by mutableStateOf(""); private set
     var loading by mutableStateOf(false); private set
+
+    var health by mutableStateOf(HealthState.IDLE); private set
+    var healthMessage by mutableStateOf(""); private set
+    private val healthConnect = HealthConnect(app)
+    val healthAvailability get() = healthConnect.availability
 
     val accountEmail get() = store.email
     val baseUrl get() = PromopApi.normalized(host)
@@ -114,6 +120,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: ApiException) { loadError = e.message.orEmpty() } finally { loading = false }
         }
     }
+
+    /** Reads the last 30 days from Health Connect and sends them to this phone's record. */
+    fun syncHealth() {
+        val base = baseUrl ?: return
+        if (health == HealthState.SYNCING) return
+        viewModelScope.launch {
+            health = HealthState.SYNCING; healthMessage = ""
+            try {
+                if (store.userId == null) api.redeem(base, api.makeCode(base))
+                val data = healthConnect.read()
+                val bodies = HealthPayload.bodies(data.records, data.sleep, data.workouts)
+                api.sync(base, bodies)
+                health = HealthState.DONE
+                healthMessage = "Sent ${data.records.size + data.sleep.size + data.workouts.size} readings from Health Connect."
+                load()
+            } catch (e: ApiException) {
+                health = HealthState.FAILED; healthMessage = e.message.orEmpty()
+            } catch (e: SecurityException) {
+                health = HealthState.NEEDS_PERMISSION; healthMessage = "Allow PHRAME to read Health Connect first."
+            } catch (e: Exception) {
+                health = HealthState.FAILED; healthMessage = "Health Connect could not be read: ${e.message}"
+            }
+        }
+    }
+
+    fun needHealthPermission() { health = HealthState.NEEDS_PERMISSION }
+    fun healthPermissionDenied() { health = HealthState.FAILED; healthMessage = "Permission was not granted, so nothing was read." }
 
     fun signOut() {
         val base = baseUrl ?: return

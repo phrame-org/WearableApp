@@ -167,6 +167,19 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         }
     }
 
+    /** Sends Health Connect readings to this phone's record; refreshes the token once if it has expired. */
+    suspend fun sync(base: String, bodies: List<JSONObject>) {
+        val uid = store.userId
+        if (uid == null || store.accessToken == null) throw ApiException("Not connected. Sign in again.")
+        val path = "/api/v1/sdk/users/$uid/sync"
+        for (body in bodies) {
+            var r = send(base, path, "POST", body, bearer = store.accessToken)
+            if (r.code == 401 && refresh(base)) r = send(base, path, "POST", body, bearer = store.accessToken)
+            if (r.code !in 200..299) throw ApiException(
+                if (r.code == 401) "Not signed in to Promop. Sign out and sign in again." else failure(r.body, r.code), r.code)
+        }
+    }
+
     private suspend fun refresh(base: String): Boolean {
         val token = store.refreshToken ?: return false
         val r = send(base, "/api/v1/token/refresh", "POST", JSONObject().put("refresh_token", token))
