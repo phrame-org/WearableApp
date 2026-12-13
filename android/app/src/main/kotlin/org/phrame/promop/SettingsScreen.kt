@@ -15,14 +15,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 
 /** Settings: the account, and Garmin, Oura and WHOOP connected to Promop directly. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
+    // The consent page is a screen of its own, not a dialog: pages that size themselves to the
+    // viewport (Garmin's does) collapse to nothing in a web view whose height is not fixed.
+    vm.consent?.let { (s, url, cookies) -> ConsentScreen(vm, s, url, cookies); return }
     BackHandler { vm.settingsOpen = false }
     LaunchedEffect(Unit) { vm.refreshServices() }
     var confirm by remember { mutableStateOf<Service?>(null) }
@@ -79,7 +80,6 @@ fun SettingsScreen(vm: AppViewModel) {
             confirmButton = { TextButton({ confirm = null; vm.disconnectService(s) }) { Text("Disconnect") } },
             dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } })
     }
-    vm.consent?.let { (s, url, cookies) -> ConsentDialog(vm, s, url, cookies) }
 }
 
 /**
@@ -89,18 +89,29 @@ fun SettingsScreen(vm: AppViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun ConsentDialog(vm: AppViewModel, service: Service, url: String, cookies: List<String>) {
+private fun ConsentScreen(vm: AppViewModel, service: Service, url: String, cookies: List<String>) {
     val base = vm.baseUrl ?: return
-    Dialog(onDismissRequest = { vm.cancelConsent() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    BackHandler { vm.cancelConsent() }
+    run {
         Surface(Modifier.fillMaxSize()) {
             Column {
+                var problem by remember { mutableStateOf("") }
+                if (problem.isNotEmpty()) Text(problem, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp))
                 TopAppBar(title = { Text("Connect ${service.label}") }, navigationIcon = {
                     TextButton({ vm.cancelConsent() }) { Text("Cancel") }
                 })
-                AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
+                AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { ctx ->
                     WebView(ctx).apply {
+                        layoutParams = android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.setSupportMultipleWindows(false)
+                        // Garmin's sign-in runs in an embedded frame on another host, which needs
+                        // third-party cookies; and some login pages refuse the "; wv" web-view marker.
+                        settings.userAgentString = settings.userAgentString.replace("; wv", "")
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         CookieManager.getInstance().apply {
                             setAcceptCookie(true)
                             cookies.forEach { setCookie(base, it) }
@@ -115,6 +126,12 @@ private fun ConsentDialog(vm: AppViewModel, service: Service, url: String, cooki
                             }
                             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = check(r.url.toString())
                             override fun onPageStarted(v: WebView, u: String, f: Bitmap?) { check(u) }
+                            override fun onReceivedError(v: WebView, r: WebResourceRequest, e: android.webkit.WebResourceError) {
+                                if (r.isForMainFrame) problem = "The page could not load: ${e.description}"
+                            }
+                            override fun onReceivedHttpError(v: WebView, r: WebResourceRequest, e: android.webkit.WebResourceResponse) {
+                                if (r.isForMainFrame && e.statusCode >= 400) problem = "${service.label} answered ${e.statusCode}."
+                            }
                         }
                         loadUrl(url)
                     }

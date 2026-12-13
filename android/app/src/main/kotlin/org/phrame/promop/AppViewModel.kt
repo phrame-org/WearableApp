@@ -76,6 +76,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun consentFinished(s: Service, outcome: ConnectOutcome) {
         consent = null; say(s, outcome.message(s)); refreshServices()
+        // Oura and WHOOP read their days when asked: do it now, so the main page has data.
+        if (outcome == ConnectOutcome.CONNECTED && s.hasSync) syncService(s)
     }
 
     fun disconnectService(s: Service) {
@@ -103,7 +105,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val base = baseUrl ?: return
         viewModelScope.launch {
             busy(s, true)
-            try { say(s, api.syncService(base, s)); refreshServices() }
+            try { say(s, api.syncService(base, s)); refreshServices(); load() }
             catch (e: ApiException) { say(s, e.message) } finally { busy(s, false) }
         }
     }

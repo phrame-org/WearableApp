@@ -83,4 +83,10 @@ final class ConnectedAccountsTests: XCTestCase {
         do { _ = try await AccountAPI.fullSync(base: base, .oura); XCTFail("should throw") }
         catch { XCTAssertTrue(StubProtocol.seen.isEmpty) }
     }
+
+    func testEachDeviceHasItsOwnColourOnEveryTile() {
+        XCTAssertNotEqual(SourceColor.of("Oura"), SourceColor.of("Whoop"))
+        XCTAssertNotEqual(SourceColor.of("Garmin"), SourceColor.of("Oura"))
+        XCTAssertEqual(SourceColor.of("OURA"), SourceColor.of("oura"))
+    }
 }

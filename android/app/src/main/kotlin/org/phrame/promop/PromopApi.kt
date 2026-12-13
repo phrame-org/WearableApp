@@ -159,10 +159,13 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         val path = "/api/v1/sdk/users/$uid/wearable-summary/"
         var r = send(base, path, bearer = store.accessToken)
         if (r.code == 401 && refresh(base)) r = send(base, path, bearer = store.accessToken)
+        // A 5xx (Cloudflare's 520 in front of Promop is usually a blip) is tried once more.
+        if (r.code in 500..599) { kotlinx.coroutines.delay(1500); r = send(base, path, bearer = store.accessToken) }
         when (r.code) {
             200 -> return Summary.parse(r.body) ?: throw ApiException("Promop sent a summary this app could not read.")
             401 -> throw ApiException("Not signed in to Promop. Sign out and sign in again.", 401)
             403 -> throw ApiException("Promop has switched this record off.", 403)
+            in 500..599 -> throw ApiException("Promop is not answering right now (${r.code}). Tap Refresh to try again.", r.code)
             else -> throw ApiException("Promop answered ${r.code}.", r.code)
         }
     }

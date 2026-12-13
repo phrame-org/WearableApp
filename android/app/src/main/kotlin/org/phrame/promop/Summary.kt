@@ -4,23 +4,38 @@ import org.json.JSONObject
 import java.time.LocalDate
 
 data class Day(val date: LocalDate, val value: Double, val inWindow: Boolean)
-data class Metric(val field: String, val number: Double?, val text: String?, val days: List<Day>)
+/** One device's share of a metric, sent when two or more devices feed it. */
+data class Source(val key: String, val label: String, val number: Double?, val days: List<Day>)
+data class Metric(val field: String, val number: Double?, val text: String?, val days: List<Day>,
+                  val sources: List<Source> = emptyList())
 data class Summary(val lastSyncAt: String?, val coverage: Double?, val metrics: Map<String, Metric>) {
     companion object {
+        private fun parseDays(days: org.json.JSONArray?): List<Day> =
+            (0 until (days?.length() ?: 0)).mapNotNull { i ->
+                val d = days!!.getJSONObject(i)
+                runCatching { Day(LocalDate.parse(d.getString("date")), d.getDouble("value"), d.optBoolean("in_window", true)) }.getOrNull()
+            }
+
+        private fun parseSources(arr: org.json.JSONArray?): List<Source> =
+            (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+                runCatching {
+                    val o = arr!!.getJSONObject(i)
+                    Source(o.getString("source"), o.optString("label").ifEmpty { o.getString("source") },
+                        if (o.isNull("value")) null else o.getDouble("value"), parseDays(o.optJSONArray("days")))
+                }.getOrNull()
+            }
+
         fun parse(body: String): Summary? = try {
             val j = JSONObject(body)
             val arr = j.getJSONArray("metrics")
             val metrics = (0 until arr.length()).map { arr.getJSONObject(it) }.associate { m ->
                 val v = if (m.isNull("value")) null else m.get("value")
-                val days = m.optJSONArray("days")
                 m.getString("field") to Metric(
                     m.getString("field"),
                     (v as? Number)?.toDouble(),
                     v as? String,
-                    (0 until (days?.length() ?: 0)).mapNotNull { i ->
-                        val d = days!!.getJSONObject(i)
-                        runCatching { Day(LocalDate.parse(d.getString("date")), d.getDouble("value"), d.optBoolean("in_window", true)) }.getOrNull()
-                    },
+                    parseDays(m.optJSONArray("days")),
+                    parseSources(m.optJSONArray("sources")),
                 )
             }
             Summary(j.optString("last_sync_at").ifEmpty { null },
@@ -80,6 +95,9 @@ val SECTIONS = listOf(
         Spec("walking_double_support_pct_avg_30d", "Double support", "%", 1),
         Spec("walking_hr_avg_30d", "Walking heart rate", "bpm", 0))),
 )
+
+/** A number as a tile shows it. */
+fun formatNumber(value: Double, digits: Int): String = "%.${digits}f".format(value)
 
 /** A metric's value as shown on a tile. */
 fun Metric?.display(digits: Int): String? {

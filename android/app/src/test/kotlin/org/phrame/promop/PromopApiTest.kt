@@ -216,4 +216,22 @@ class PromopApiTest {
         val keys = SECTIONS.mapNotNull { it.key }.toSet()
         assertTrue(keys.containsAll(listOf("activity", "sleep", "body", "cardiovascular")))
     }
+
+    // a blip in front of Promop
+
+    @Test fun aServerErrorIsTriedOnceMoreAndThenSucceeds() = runTest {
+        store.userId = "u-1"; store.accessToken = "a"; store.refreshToken = "r"
+        reply(520, "")
+        reply(200, """{"metrics":[]}""")
+        assertNotNull(api.summary(base))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun aServerErrorThatLastsSaysSoAndHowToRetry() = runTest {
+        store.userId = "u-1"; store.accessToken = "a"; store.refreshToken = "r"
+        reply(520, ""); reply(520, "")
+        val e = runCatching { api.summary(base) }.exceptionOrNull()
+        assertTrue(e!!.message!!.contains("520") && e.message!!.contains("Refresh"))
+        assertEquals(2, server.requestCount)
+    }
 }

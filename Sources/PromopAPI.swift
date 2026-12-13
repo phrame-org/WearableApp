@@ -102,6 +102,11 @@ enum PromopAPI {
             token = try await refreshed(base: base, refresh: refresh, sdk: sdk)
             (data, code) = try await get(url, token)
         }
+        // A 5xx (Cloudflare's 520 in front of Promop is usually a blip) is tried once more.
+        if (500...599).contains(code) {
+            try await Task.sleep(nanoseconds: 1_500_000_000)
+            (data, code) = try await get(url, token)
+        }
         switch code {
         case 200: break
         case 401: throw PromopAPIError.notSignedIn
