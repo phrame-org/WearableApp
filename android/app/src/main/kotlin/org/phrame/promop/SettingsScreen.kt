@@ -93,6 +93,8 @@ private fun ConsentDialog(vm: AppViewModel, service: Service, url: String, cooki
         Surface(Modifier.fillMaxSize()) {
             Column {
                 var problem by remember { mutableStateOf("") }
+                var status by remember { mutableStateOf("Starting…") }
+                Text(status, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 12.dp))
                 if (problem.isNotEmpty()) Text(problem, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp))
                 TopAppBar(title = { Text("Connect ${service.label}") }, navigationIcon = {
                     TextButton({ vm.cancelConsent() }) { Text("Cancel") }
@@ -120,7 +122,13 @@ private fun ConsentDialog(vm: AppViewModel, service: Service, url: String, cooki
                                 return true
                             }
                             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = check(r.url.toString())
-                            override fun onPageStarted(v: WebView, u: String, f: Bitmap?) { check(u) }
+                            override fun onPageStarted(v: WebView, u: String, f: Bitmap?) {
+                                status = "Loading ${android.net.Uri.parse(u).host}…"; check(u)
+                            }
+                            override fun onPageFinished(v: WebView, u: String) {
+                                status = "Loaded ${android.net.Uri.parse(u).host}: \"${v.title.orEmpty()}\""
+                                android.util.Log.d("PhrameConsent", "finished $u title=${v.title}")
+                            }
                             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: android.webkit.WebResourceError) {
                                 if (r.isForMainFrame) problem = "The page could not load: ${e.description}"
                             }
