@@ -80,7 +80,7 @@ private fun HealthConnectCard(vm: AppViewModel) {
                     Button(enabled = vm.health != HealthState.SYNCING, onClick = {
                         scope.launch {
                             val hc = HealthConnect(context)
-                            if (hc.hasAllPermissions()) vm.syncHealth() else ask.launch(HealthConnect.PERMISSIONS)
+                            if (hc.hasAllPermissions()) vm.syncHealth() else ask.launch(hc.toRequest)
                         }
                     }) { Text(if (vm.health == HealthState.SYNCING) "Syncing…" else "Sync Health Connect") }
                 }

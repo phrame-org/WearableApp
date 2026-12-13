@@ -16,3 +16,4 @@ and `android/app/src/test/.../PromopApiTest.kt` hold each app to it.
 | Summary | `GET sdk/users/<user_id>/wearable-summary/` | phone token | 30-day aggregates and daily values; 401 -> refresh once; 403 = record off |
 | Recommendations | `GET patient-records/<person_id>/wearable-summaries/` | session | `{available, sections: {activity, sleep, body, cardiovascular: {summary, recommendations[]}}}` |
 | Sign out | `POST auth/logout/` | session | |
+| Health Connect sync (Android) | `POST sdk/users/<user_id>/sync` | phone token | `{provider: "health_connect", data: {records, sleep, workouts}}` -> 202. Records carry Health Connect ids so re-sending is harmless. Sent on a button tap (30 days) and every ~6 hours by a background worker (3 days) |

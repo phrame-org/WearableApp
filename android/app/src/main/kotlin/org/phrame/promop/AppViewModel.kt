@@ -132,6 +132,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val data = healthConnect.read()
                 val bodies = HealthPayload.bodies(data.records, data.sleep, data.workouts)
                 api.sync(base, bodies)
+                HealthSyncWorker.schedule(getApplication())
                 health = HealthState.DONE
                 healthMessage = "Sent ${data.records.size + data.sleep.size + data.workouts.size} readings from Health Connect."
                 load()
@@ -151,6 +152,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun signOut() {
         val base = baseUrl ?: return
         viewModelScope.launch {
+            HealthSyncWorker.cancel(getApplication())
             api.signOut(base)
             summary = null; notes = emptyMap(); onboarded = false; step = Step.SERVER
         }

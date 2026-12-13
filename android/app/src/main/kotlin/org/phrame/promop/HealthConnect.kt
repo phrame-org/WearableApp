@@ -2,6 +2,8 @@ package org.phrame.promop
 
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
+import androidx.health.connect.client.feature.ExperimentalFeatureAvailabilityApi
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.*
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -11,6 +13,7 @@ import java.time.Instant
 import kotlin.reflect.KClass
 
 /** Reads the last days of Health Connect data the patient allowed, as Promop's record names. */
+@OptIn(ExperimentalFeatureAvailabilityApi::class)
 class HealthConnect(private val context: Context) {
     enum class Availability { READY, NEEDS_INSTALL, UNSUPPORTED }
 
@@ -20,6 +23,16 @@ class HealthConnect(private val context: Context) {
             HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> Availability.NEEDS_INSTALL
             else -> Availability.UNSUPPORTED
         }
+
+    /** Whether this phone lets an app read Health Connect while it is closed. */
+    val backgroundSupported: Boolean
+        get() = availability == Availability.READY && client.features.getFeatureStatus(
+            HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+
+    /** What to ask the patient for: the reads, plus background reading where the phone has it. */
+    val toRequest: Set<String> get() = if (backgroundSupported) PERMISSIONS + BACKGROUND else PERMISSIONS
+
+    suspend fun canReadInBackground() = client.permissionController.getGrantedPermissions().contains(BACKGROUND)
 
     private val client by lazy { HealthConnectClient.getOrCreate(context) }
 
@@ -61,6 +74,7 @@ class HealthConnect(private val context: Context) {
     }
 
     companion object {
+        const val BACKGROUND = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
         val PERMISSIONS: Set<String> = setOf(
             StepsRecord::class, RestingHeartRateRecord::class, HeartRateVariabilityRmssdRecord::class,
             OxygenSaturationRecord::class, RespiratoryRateRecord::class, Vo2MaxRecord::class,
