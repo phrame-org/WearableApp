@@ -1,4 +1,4 @@
-# PHRAME (iOS), repo PRomopSync
+# PHRAME (iOS), repo WearableApp
 
 Thin SwiftUI app: redeem a code from Promop's Wearables tab, then let the
 Open Wearables iOS SDK read HealthKit and post to `<host>/api/v1/`.
@@ -110,3 +110,8 @@ Sharing with other people needs the paid Apple Developer Program (TestFlight).
    from promop's Wearables tab.
 Because the app reads health data, Apple's review will want the Health usage text and a privacy
 policy that says what is shared and with whom.
+
+## License
+Licensed under the Apache License, Version 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Unless you state otherwise, any contribution you submit for inclusion is licensed the same way.
+The PHRAME name and icon are not licensed for use as the name of a fork or a redistributed build.
