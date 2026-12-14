@@ -46,7 +46,6 @@ private let groups: [Group] = [
     Group(title: "Activity", specs: [
         Spec(field: "median_daily_steps_30d", label: "Median daily steps", unit: "steps", digits: 0),
         Spec(field: "active_minutes_per_day_30d", label: "Exercise (intensity) minutes / day", unit: "min", digits: 0),
-        Spec(field: "activity_minutes_per_day_30d", label: "Activity time, medium + high", unit: "min/day", digits: 0),
         Spec(field: "workout_minutes_per_day_30d", label: "Workout minutes", unit: "min per workout day", digits: 0),
         Spec(field: "activity_trend_30d", label: "Activity trend", unit: "", digits: 0)]),
     Group(title: "Gait & mobility", specs: [
