@@ -223,8 +223,9 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         val j = r.json()
         val n = j?.optJSONArray("requested")?.length() ?: 0
         val minutes = j?.optInt("minutes", 0) ?: 0
+        val asked = j?.optInt("days", days) ?: days   // Promop may ask Garmin for fewer than wanted
         val wait = if (minutes > 0) "about $minutes minutes" else "several minutes"
-        return "Asked Garmin for the last $days days ($n kinds of data). Garmin limits how fast it can send, so it takes $wait: tap Refresh on the main page after a while."
+        return "Asked Garmin for the last $asked days ($n kinds of data). Garmin limits how fast it can send, so it takes $wait: tap Refresh on the main page after a while."
     }
 
     /** The session cookies the consent page needs, to be handed to the web view. */

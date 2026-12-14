@@ -72,9 +72,9 @@ class ConnectedTest {
     }
 
     @Test fun fullSyncAsksPromopForNinetyDaysOfGarminHistory() = runTest {
-        reply(202, """{"requested":["dailies","sleeps","hrv"],"failed":[],"days":90,"minutes":4}""")
+        reply(202, """{"requested":["dailies","sleeps","hrv"],"failed":[],"days":85,"minutes":4}""")
         val text = api.fullSync(base, Service.GARMIN)
-        assertTrue(text.contains("90 days") && text.contains("3 kinds") && text.contains("about 4 minutes"))
+        assertTrue(text.contains("85 days") && text.contains("3 kinds") && text.contains("about 4 minutes"))
         val r = server.takeRequest()
         assertEquals("POST", r.method); assertEquals("/api/v1/garmin/backfill/", r.path)
         assertTrue(r.body.readUtf8().contains("\"days\":90"))

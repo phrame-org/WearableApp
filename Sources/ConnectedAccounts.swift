@@ -91,8 +91,9 @@ extension AccountAPI {
         let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         let n = (obj?["requested"] as? [Any])?.count ?? 0
         let minutes = obj?["minutes"] as? Int ?? 0
+        let asked = obj?["days"] as? Int ?? days   // Promop may ask Garmin for fewer than wanted
         let wait = minutes > 0 ? "about \(minutes) minutes" : "several minutes"
-        return "Asked Garmin for the last \(days) days (\(n) kinds of data). Garmin limits how fast it can send, so it takes \(wait): refresh the Wearables tab after a while."
+        return "Asked Garmin for the last \(asked) days (\(n) kinds of data). Garmin limits how fast it can send, so it takes \(wait): refresh the Wearables tab after a while."
     }
 
     /// Reads the account's own record id (what a sync names).

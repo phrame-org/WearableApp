@@ -65,9 +65,9 @@ final class ConnectedAccountsTests: XCTestCase {
     }
 
     func testFullSyncAsksPromopForNinetyDaysOfGarminHistory() async throws {
-        StubProtocol.handler = { _ in (202, ["requested": ["dailies", "sleeps", "hrv"], "failed": [], "days": 90, "minutes": 4]) }
+        StubProtocol.handler = { _ in (202, ["requested": ["dailies", "sleeps", "hrv"], "failed": [], "days": 85, "minutes": 4]) }
         let text = try await AccountAPI.fullSync(base: base, .garmin)
-        XCTAssertTrue(text.contains("90 days") && text.contains("3 kinds") && text.contains("about 4 minutes"))
+        XCTAssertTrue(text.contains("85 days") && text.contains("3 kinds") && text.contains("about 4 minutes"))
         XCTAssertEqual(StubProtocol.seen.first?.path, "/api/v1/garmin/backfill/")
         XCTAssertEqual(StubProtocol.seen.first?.method, "POST")
         XCTAssertEqual(StubProtocol.seen.first?.body["days"] as? Int, 90)
