@@ -204,6 +204,16 @@ final class SyncModel: ObservableObject {
         await engine.sendExercise()
     }
 
+    /// Deletes the account on the server first; only when that succeeds does this phone disconnect.
+    /// Returns an error message, or nil.
+    func deleteAccount() async -> String? {
+        guard let base = AccountAPI.normalized(host) else { return "That host is not a valid URL." }
+        busy = true; defer { busy = false }
+        do { try await AccountAPI.deleteAccount(base: base) } catch { return error.localizedDescription }
+        disconnect()
+        return nil
+    }
+
     func disconnect() {
         sdk.stopBackgroundSync()     // also cancels the app's own background task
         sdk.signOut()

@@ -170,6 +170,8 @@ struct SettingsView: View {
     @EnvironmentObject var model: SyncModel
     @StateObject private var accounts = ConnectedAccountsModel()
     @State private var confirm: WearableService?
+    @State private var confirmDelete = false
+    @State private var deleteError: String?
 
     private var base: String? { AccountAPI.normalized(model.host) }
 
@@ -182,6 +184,11 @@ struct SettingsView: View {
                 }
                 if base != nil, model.accountEmail != nil {
                     ForEach(WearableService.allCases) { s in card(s) }
+                    Section(footer: Text("Permanently deletes your PHRAME account and the health data stored with it. This cannot be undone.")) {
+                        Button("Delete account", role: .destructive) { confirmDelete = true }
+                            .disabled(model.busy)
+                        if let deleteError { Text(deleteError).font(.footnote).foregroundColor(.red) }
+                    }
                 } else {
                     Section(footer: Text("Sign in with an account on the Sync tab to connect Garmin, Oura or WHOOP.")) {
                         Text("Not signed in").foregroundColor(.secondary)
@@ -189,6 +196,13 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .confirmationDialog("Delete your account and all its data? This cannot be undone.",
+                                isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete account", role: .destructive) {
+                    Task { deleteError = await model.deleteAccount() }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
             .task { if let b = base, model.accountEmail != nil { await accounts.refresh(base: b) } }
             .sheet(isPresented: Binding(get: { accounts.consent != nil }, set: { if !$0 { accounts.consent = nil } })) {
                 if let c = accounts.consent, let b = base {

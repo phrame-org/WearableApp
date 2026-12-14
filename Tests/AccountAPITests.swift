@@ -44,6 +44,23 @@ final class AccountAPITests: XCTestCase {
     }
     override func tearDown() { URLProtocol.unregisterClass(StubProtocol.self) }
 
+    // MARK: delete account
+
+    func testDeleteAccountSendsConfirmation() async throws {
+        StubProtocol.handler = { _ in (200, ["detail": "deleted"]) }
+        try await AccountAPI.deleteAccount(base: base)
+        let call = try XCTUnwrap(StubProtocol.seen.last)
+        XCTAssertEqual(call.method, "DELETE")
+        XCTAssertEqual(call.path, "/api/patient-info/me/")
+        XCTAssertEqual(call.body["confirm"] as? String, "DELETE")
+    }
+
+    func testDeleteAccountThrowsWhenServerRefuses() async {
+        StubProtocol.handler = { _ in (403, ["detail": "Only patients can delete their own account."]) }
+        do { try await AccountAPI.deleteAccount(base: base); XCTFail("should throw") }
+        catch { XCTAssertFalse(error.localizedDescription.isEmpty) }
+    }
+
     // MARK: server address
 
     func testDefaultServerIsProduction() {

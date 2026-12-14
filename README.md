@@ -1,4 +1,4 @@
-# PHRAME (iOS), repo PRomopSync
+# PHRAME (iOS), repo WearableApp
 
 Thin SwiftUI app: redeem a code from Promop's Wearables tab, then let the
 Open Wearables iOS SDK read HealthKit and post to `<host>/api/v1/`.
