@@ -25,7 +25,6 @@ private let groups: [Group] = [
         Spec(field: "light_sleep_hours_avg_30d", label: "Avg light sleep", unit: "hrs", digits: 1),
         Spec(field: "rem_sleep_hours_avg_30d", label: "Avg REM sleep", unit: "hrs", digits: 1),
         Spec(field: "awake_hours_avg_30d", label: "Avg time awake at night", unit: "hrs", digits: 1),
-        Spec(field: "sleep_latency_min_avg_30d", label: "Avg time to fall asleep", unit: "min", digits: 0),
         Spec(field: "time_in_bed_hours_avg_30d", label: "Avg time in bed", unit: "hrs", digits: 1)]),
     Group(title: "Fitness", specs: [
         Spec(field: "vo2_max_avg_30d", label: "VO\u{2082} max", unit: "mL/kg/min", digits: 1),

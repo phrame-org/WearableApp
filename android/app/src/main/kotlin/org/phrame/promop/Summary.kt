@@ -67,7 +67,6 @@ val SECTIONS = listOf(
         Spec("light_sleep_hours_avg_30d", "Avg light sleep", "hrs", 1),
         Spec("rem_sleep_hours_avg_30d", "Avg REM sleep", "hrs", 1),
         Spec("awake_hours_avg_30d", "Avg time awake at night", "hrs", 1),
-        Spec("sleep_latency_min_avg_30d", "Avg time to fall asleep", "min", 0),
         Spec("time_in_bed_hours_avg_30d", "Avg time in bed", "hrs", 1))),
     Section("activity", "Activity & energy", listOf(
         Spec("median_daily_steps_30d", "Median daily steps", "steps", 0),

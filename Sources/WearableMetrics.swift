@@ -123,7 +123,6 @@ final class WearableMetrics: ObservableObject {
                 t("light", "Avg light sleep", "hrs", sleep.light),
                 t("rem", "Avg REM sleep", "hrs", sleep.rem),
                 t("awake", "Avg time awake at night", "hrs", sleep.awake),
-                t("latency", "Avg time to fall asleep", "min", nil, note: na),
                 t("inbed", "Avg time in bed", "hrs", nil, note: na),
             ]),
             MetricGroup(id: "fitness", title: "Fitness", tiles: [
