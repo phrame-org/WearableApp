@@ -80,7 +80,6 @@ val SECTIONS = listOf(
         Spec("sedentary_hours_per_day_30d", "Sedentary time", "hrs/day", 1))),
     Section("body", "Body", listOf(
         Spec("body_mass_avg_30d", "Body mass", "kg", 1),
-        Spec("body_height_cm_avg_30d", "Height", "cm", 1),
         Spec("body_bmi_avg_30d", "Body mass index", "kg/m²", 1),
         Spec("body_fat_pct_avg_30d", "Body fat", "%", 1),
         Spec("body_water_pct_avg_30d", "Body water", "%", 1),
