@@ -25,7 +25,6 @@ private let groups: [Group] = [
         Spec(field: "light_sleep_hours_avg_30d", label: "Avg light sleep", unit: "hrs", digits: 1),
         Spec(field: "rem_sleep_hours_avg_30d", label: "Avg REM sleep", unit: "hrs", digits: 1),
         Spec(field: "awake_hours_avg_30d", label: "Avg time awake at night", unit: "hrs", digits: 1),
-        Spec(field: "sleep_latency_min_avg_30d", label: "Avg time to fall asleep", unit: "min", digits: 0),
         Spec(field: "time_in_bed_hours_avg_30d", label: "Avg time in bed", unit: "hrs", digits: 1)]),
     Group(title: "Fitness", specs: [
         Spec(field: "vo2_max_avg_30d", label: "VO\u{2082} max", unit: "mL/kg/min", digits: 1),
@@ -46,7 +45,6 @@ private let groups: [Group] = [
     Group(title: "Activity", specs: [
         Spec(field: "median_daily_steps_30d", label: "Median daily steps", unit: "steps", digits: 0),
         Spec(field: "active_minutes_per_day_30d", label: "Exercise (intensity) minutes / day", unit: "min", digits: 0),
-        Spec(field: "activity_minutes_per_day_30d", label: "Activity time, medium + high", unit: "min/day", digits: 0),
         Spec(field: "workout_minutes_per_day_30d", label: "Workout minutes", unit: "min per workout day", digits: 0),
         Spec(field: "activity_trend_30d", label: "Activity trend", unit: "", digits: 0)]),
     Group(title: "Gait & mobility", specs: [

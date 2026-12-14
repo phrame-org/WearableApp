@@ -123,7 +123,6 @@ final class WearableMetrics: ObservableObject {
                 t("light", "Avg light sleep", "hrs", sleep.light),
                 t("rem", "Avg REM sleep", "hrs", sleep.rem),
                 t("awake", "Avg time awake at night", "hrs", sleep.awake),
-                t("latency", "Avg time to fall asleep", "min", nil, note: na),
                 t("inbed", "Avg time in bed", "hrs", nil, note: na),
             ]),
             MetricGroup(id: "fitness", title: "Fitness", tiles: [
@@ -148,7 +147,6 @@ final class WearableMetrics: ObservableObject {
             MetricGroup(id: "activity", title: "Activity", tiles: [
                 t("steps", "Median daily steps", "steps", Self.median(steps), 0),
                 t("active_min", "Exercise (intensity) minutes / day", "min", Self.mean(exercise), 0),
-                t("activity_time", "Activity time, medium + high", "min/day", nil, note: "Oura reports this."),
                 t("workout", "Workout minutes", "min per workout day", workout, 0),
                 MetricTile(id: "trend", label: "Activity trend", unit: "",
                            value: Self.trend(steps), note: nil),
