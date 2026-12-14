@@ -33,3 +33,6 @@ enum class ConnectOutcome {
         }
     }
 }
+
+/** What Promop says about a saved Garmin Connect Personal API key: whether it can keep one, and does. */
+data class GarminKey(val canSave: Boolean = false, val saved: Boolean = false)

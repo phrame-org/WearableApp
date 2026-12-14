@@ -121,10 +121,10 @@ enum AccountAPI {
     // MARK: Plumbing
 
     static func send(_ base: String, _ path: String, method: String? = nil,
-                             body: [String: Any]? = nil) async throws -> (Data, Int) {
+                             body: [String: Any]? = nil, timeout: TimeInterval = 30) async throws -> (Data, Int) {
         guard let url = URL(string: base + path) else { throw AccountError.message("That address is not valid.") }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 30
+        req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
             req.httpMethod = method ?? "POST"

@@ -80,20 +80,35 @@ extension AccountAPI {
         return o?["\(s.rawValue)_notified"] as? Bool ?? true
     }
 
-    /// Garmin pushes only new data once connected, so history has to be asked for: Promop asks
-    /// Garmin to push up to 90 days to its webhook. Returns a sentence for the screen.
-    static func fullSync(base: String, _ s: WearableService, days: Int = 90) async throws -> String {
-        guard s == .garmin else { throw AccountError.message("\(s.name) reads its history when you tap Sync now.") }
-        let (data, code) = try await send(base, "/api/v1/garmin/backfill/", method: "POST", body: ["days": days])
-        guard code == 202 else {
-            throw AccountError.message(code == 404 ? "Promop has not been updated to send Garmin history yet." : failure(data, code))
-        }
-        let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        let n = (obj?["requested"] as? [Any])?.count ?? 0
-        let minutes = obj?["minutes"] as? Int ?? 0
-        let asked = obj?["days"] as? Int ?? days   // Promop may ask Garmin for fewer than wanted
-        let wait = minutes > 0 ? "about \(minutes) minutes" : "several minutes"
-        return "Asked Garmin for the last \(asked) days (\(n) kinds of data). Garmin limits how fast it can send, so it takes \(wait): refresh the Wearables tab after a while."
+    /// Whether Promop can keep, and does keep, this account's Garmin Connect Personal API key. Never the key.
+    static func garminKey(base: String, forget: Bool = false) async throws -> GarminKey {
+        let (data, code) = try await send(base, "/api/v1/patient-records/garmin-key/",
+                                          method: forget ? "DELETE" : "GET", body: forget ? [:] : nil)
+        guard code == 200 else { throw AccountError.message(failure(data, code)) }
+        let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return GarminKey(canSave: o?["can_save"] as? Bool ?? false, saved: o?["saved"] as? Bool ?? false)
+    }
+
+    /// Garmin pushes only new days by itself, so the past is read the way Promop's website does: with the
+    /// patient's own Garmin Connect Personal API key, for 1 to 90 days. With no `apiKey` the one Promop
+    /// saved is used. Promop reads Garmin while this waits, so it can take a minute or two.
+    /// Returns a sentence for the screen.
+    static func garminHistory(base: String, apiKey: String?, remember: Bool, days: Int) async throws -> String {
+        var body: [String: Any] = ["days": days, "remember": remember]
+        if let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty { body["api_key"] = key }
+        let (data, code) = try await send(base, "/api/v1/patient-records/sync-garmin/", method: "POST", body: body, timeout: 300)
+        guard code == 200 else { throw AccountError.message(failure(data, code)) }
+        let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let created = o?["samples_created"] as? Int ?? 0
+        let same = o?["duplicates_skipped"] as? Int ?? 0
+        let from = o?["start_date"] as? String ?? "", to = o?["end_date"] as? String ?? ""
+        let failed = o?["datasets_failed"] as? [String] ?? []
+        let labels = ["hrv": "HRV", "sleep": "sleep", "vo2_max": "VO2 max"]
+        var text = "Read \(from.isEmpty ? "\(days) days" : "\(from) to \(to)") from Garmin Connect: "
+            + "\(created) new value\(created == 1 ? "" : "s")" + (same > 0 ? " (\(same) already there)" : "") + "."
+        if !failed.isEmpty { text += " Garmin did not return \(failed.map { labels[$0] ?? $0 }.joined(separator: ", "))." }
+        if o?["key_saved"] as? Bool == true { text += " Your key is saved for next time." }
+        return text
     }
 
     /// Reads the account's own record id (what a sync names).
@@ -118,12 +133,21 @@ extension AccountAPI {
     }
 }
 
+/// What Promop says about a saved Garmin Connect Personal API key: whether it can keep one, and does.
+struct GarminKey: Equatable {
+    var canSave = false
+    var saved = false
+}
+
 @MainActor
 final class ConnectedAccountsModel: ObservableObject {
     @Published var status: [WearableService: ConnectionStatus] = [:]
     @Published var message: [WearableService: String] = [:]
     @Published var busy: Set<WearableService> = []
     @Published var consent: (service: WearableService, url: URL)?
+    /// The Garmin history sheet: open or not, and what Promop says about a saved key (nil until it answers).
+    @Published var historyOpen = false
+    @Published var garminKey: GarminKey?
 
     func refresh(base: String) async {
         for s in WearableService.allCases {
@@ -154,9 +178,21 @@ final class ConnectedAccountsModel: ObservableObject {
         } catch { message[s] = error.localizedDescription }
     }
 
-    func fullSync(_ s: WearableService, base: String) async {
-        busy.insert(s); defer { busy.remove(s) }
-        do { message[s] = try await AccountAPI.fullSync(base: base, s) }
+    func openHistory(base: String) async {
+        garminKey = nil; historyOpen = true
+        garminKey = (try? await AccountAPI.garminKey(base: base)) ?? GarminKey()
+    }
+
+    func forgetKey(base: String) async {
+        if let k = try? await AccountAPI.garminKey(base: base, forget: true) { garminKey = k }
+    }
+
+    /// Read `days` of Garmin history through the patient's own key (blank: the one Promop saved).
+    func syncHistory(apiKey: String, remember: Bool, days: Int, base: String) async {
+        let s = WearableService.garmin
+        historyOpen = false; busy.insert(s); defer { busy.remove(s) }
+        message[s] = "Reading \(days) days from Garmin Connect. This can take a minute or two."
+        do { message[s] = try await AccountAPI.garminHistory(base: base, apiKey: apiKey, remember: remember, days: days); await refresh(base: base) }
         catch { message[s] = error.localizedDescription }
     }
 
@@ -191,6 +227,9 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .task { if let b = base, model.accountEmail != nil { await accounts.refresh(base: b) } }
+            .sheet(isPresented: $accounts.historyOpen) {
+                if let b = base { GarminHistorySheet(accounts: accounts, base: b) }
+            }
             .sheet(isPresented: Binding(get: { accounts.consent != nil }, set: { if !$0 { accounts.consent = nil } })) {
                 if let c = accounts.consent, let b = base {
                     NavigationView {
@@ -216,8 +255,8 @@ struct SettingsView: View {
                 Text(st.lastSyncAt.map { "Last sync \($0)" } ?? "Nothing has been received yet.")
                     .font(.footnote).foregroundColor(.secondary)
                 if s.hasSync, let b = base { Button("Sync now") { Task { await accounts.sync(s, base: b) } }.disabled(busy) }
-                // Garmin sends only new days by itself; this asks it for the past 90.
-                if !s.hasSync, let b = base { Button("Full sync") { Task { await accounts.fullSync(s, base: b) } }.disabled(busy) }
+                // Garmin sends only new days by itself; past days are read with the patient's own key.
+                if !s.hasSync, let b = base { Button("Full sync") { Task { await accounts.openHistory(base: b) } }.disabled(busy) }
                 Button("Disconnect", role: .destructive) { confirm = s }.disabled(busy)
                     .confirmationDialog("Disconnect your \(s.name) account? Data already received stays in your record.",
                                         isPresented: Binding(get: { confirm == s }, set: { if !$0 { confirm = nil } }),
@@ -230,6 +269,46 @@ struct SettingsView: View {
             }
             if busy { ProgressView() }
             if let m = accounts.message[s] { Text(m).font(.footnote) }
+        }
+    }
+}
+
+/// Past Garmin days: read through the patient's own Garmin Connect Personal API key, as Promop's website does.
+struct GarminHistorySheet: View {
+    @ObservedObject var accounts: ConnectedAccountsModel
+    let base: String
+    @State private var apiKey = ""
+    @State private var remember = false
+    @State private var days = 90
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section(footer: Text("Garmin sends only new readings by itself. To bring in past days, Promop reads them from Garmin Connect with your own Personal API key, the same key Promop's website asks for. Create it in Garmin Connect on the web: Settings, Account, Personal API Token.")) {
+                    if accounts.garminKey?.saved == true {
+                        Text("A key is saved on Promop (encrypted). Leave the box empty to use it.").font(.footnote)
+                        Button("Forget the saved key", role: .destructive) { Task { await accounts.forgetKey(base: base) } }
+                    }
+                    SecureField("Garmin Connect Personal API key", text: $apiKey)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if accounts.garminKey?.canSave == true, !apiKey.isEmpty {
+                        Toggle("Remember this key on Promop (stored encrypted)", isOn: $remember)
+                    }
+                    Picker("Days", selection: $days) {
+                        Text("7 days").tag(7); Text("30 days").tag(30); Text("90 days").tag(90)
+                    }.pickerStyle(.segmented)
+                }
+            }
+            .navigationTitle("Full Garmin sync").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { accounts.historyOpen = false } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sync") {
+                        let key = apiKey, keep = remember && !apiKey.isEmpty, d = days
+                        Task { await accounts.syncHistory(apiKey: key, remember: keep, days: d, base: base) }
+                    }.disabled(apiKey.isEmpty && accounts.garminKey?.saved != true)
+                }
+            }
         }
     }
 }
