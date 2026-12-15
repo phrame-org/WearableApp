@@ -6,19 +6,16 @@ private struct Spec { let field: String; let label: String; let unit: String; le
 private struct Group { let title: String; let specs: [Spec] }
 
 private let groups: [Group] = [
-    Group(title: "Cardiovascular", specs: [
-        Spec(field: "resting_heart_rate_avg_30d", label: "Resting heart rate", unit: "bpm", digits: 0),
-        Spec(field: "hrv_sdnn_avg_30d", label: "HRV SDNN", unit: "ms", digits: 1),
-        Spec(field: "hrv_rmssd_avg_30d", label: "HRV RMSSD", unit: "ms", digits: 1),
-        Spec(field: "heart_rate_mean_avg_30d", label: "Avg daily heart rate", unit: "bpm", digits: 1),
-        Spec(field: "heart_rate_max_avg_30d", label: "Avg daily max heart rate", unit: "bpm", digits: 1),
-        Spec(field: "systolic_bp_avg_30d", label: "Avg systolic BP", unit: "mmHg", digits: 1),
-        Spec(field: "diastolic_bp_avg_30d", label: "Avg diastolic BP", unit: "mmHg", digits: 1),
-        Spec(field: "heart_rate_min_avg_30d", label: "Avg daily min heart rate", unit: "bpm", digits: 1)]),
-    Group(title: "Respiratory", specs: [
-        Spec(field: "oxygen_saturation_min_30d", label: "Min SpO\u{2082}", unit: "%", digits: 1),
-        Spec(field: "oxygen_saturation_avg_30d", label: "Avg SpO\u{2082}", unit: "%", digits: 1),
-        Spec(field: "respiratory_rate_avg_30d", label: "Respiratory rate", unit: "breaths/min", digits: 1)]),
+    Group(title: "Activity & Energy", specs: [
+        Spec(field: "median_daily_steps_30d", label: "Median daily steps", unit: "steps", digits: 0),
+        Spec(field: "active_minutes_per_day_30d", label: "Exercise (intensity) minutes / day", unit: "min", digits: 0),
+        Spec(field: "workout_minutes_per_day_30d", label: "Workout minutes", unit: "min per workout day", digits: 0),
+        Spec(field: "activity_trend_30d", label: "Activity trend", unit: "", digits: 0),
+        Spec(field: "distance_km_per_day_30d", label: "Distance", unit: "km/day", digits: 2),
+        Spec(field: "flights_climbed_per_day_30d", label: "Flights climbed", unit: "per day", digits: 0),
+        Spec(field: "active_energy_per_day_30d", label: "Active energy", unit: "kcal/day", digits: 0),
+        Spec(field: "basal_energy_per_day_30d", label: "Basal energy", unit: "kcal/day", digits: 0),
+        Spec(field: "sedentary_hours_per_day_30d", label: "Sedentary time", unit: "hrs/day", digits: 1)]),
     Group(title: "Sleep", specs: [
         Spec(field: "sleep_duration_hours_avg_30d", label: "Avg sleep duration", unit: "hrs", digits: 1),
         Spec(field: "deep_sleep_hours_avg_30d", label: "Avg deep sleep", unit: "hrs", digits: 1),
@@ -26,10 +23,6 @@ private let groups: [Group] = [
         Spec(field: "rem_sleep_hours_avg_30d", label: "Avg REM sleep", unit: "hrs", digits: 1),
         Spec(field: "awake_hours_avg_30d", label: "Avg time awake at night", unit: "hrs", digits: 1),
         Spec(field: "time_in_bed_hours_avg_30d", label: "Avg time in bed", unit: "hrs", digits: 1)]),
-    Group(title: "Fitness", specs: [
-        Spec(field: "vo2_max_avg_30d", label: "VO\u{2082} max", unit: "mL/kg/min", digits: 1),
-        Spec(field: "distance_km_per_day_30d", label: "Distance", unit: "km/day", digits: 2),
-        Spec(field: "flights_climbed_per_day_30d", label: "Flights climbed", unit: "per day", digits: 0)]),
     Group(title: "Body", specs: [
         Spec(field: "body_mass_avg_30d", label: "Body mass", unit: "kg", digits: 1),
         Spec(field: "body_bmi_avg_30d", label: "Body mass index", unit: "kg/m\u{00B2}", digits: 1),
@@ -37,16 +30,20 @@ private let groups: [Group] = [
         Spec(field: "body_water_pct_avg_30d", label: "Body water", unit: "%", digits: 1),
         Spec(field: "muscle_mass_kg_avg_30d", label: "Muscle mass", unit: "kg", digits: 1),
         Spec(field: "bone_mass_kg_avg_30d", label: "Bone mass", unit: "kg", digits: 1)]),
-    Group(title: "Energy", specs: [
-        Spec(field: "active_energy_per_day_30d", label: "Active energy", unit: "kcal/day", digits: 0),
-        Spec(field: "basal_energy_per_day_30d", label: "Basal energy", unit: "kcal/day", digits: 0),
-        Spec(field: "sedentary_hours_per_day_30d", label: "Sedentary time", unit: "hrs/day", digits: 1)]),
-    Group(title: "Activity", specs: [
-        Spec(field: "median_daily_steps_30d", label: "Median daily steps", unit: "steps", digits: 0),
-        Spec(field: "active_minutes_per_day_30d", label: "Exercise (intensity) minutes / day", unit: "min", digits: 0),
-        Spec(field: "workout_minutes_per_day_30d", label: "Workout minutes", unit: "min per workout day", digits: 0),
-        Spec(field: "activity_trend_30d", label: "Activity trend", unit: "", digits: 0)]),
-    Group(title: "Gait & mobility", specs: [
+    Group(title: "Heart & Breathing", specs: [
+        Spec(field: "resting_heart_rate_avg_30d", label: "Resting heart rate", unit: "bpm", digits: 0),
+        Spec(field: "heart_rate_max_avg_30d", label: "Avg daily max heart rate", unit: "bpm", digits: 1),
+        Spec(field: "heart_rate_min_avg_30d", label: "Avg daily min heart rate", unit: "bpm", digits: 1),
+        Spec(field: "heart_rate_mean_avg_30d", label: "Avg daily heart rate", unit: "bpm", digits: 1),
+        Spec(field: "systolic_bp_avg_30d", label: "Avg systolic BP", unit: "mmHg", digits: 1),
+        Spec(field: "diastolic_bp_avg_30d", label: "Avg diastolic BP", unit: "mmHg", digits: 1),
+        Spec(field: "hrv_rmssd_avg_30d", label: "HRV RMSSD", unit: "ms", digits: 1),
+        Spec(field: "hrv_sdnn_avg_30d", label: "HRV SDNN", unit: "ms", digits: 1),
+        Spec(field: "oxygen_saturation_min_30d", label: "Min SpO\u{2082}", unit: "%", digits: 1),
+        Spec(field: "oxygen_saturation_avg_30d", label: "Avg SpO\u{2082}", unit: "%", digits: 1),
+        Spec(field: "respiratory_rate_avg_30d", label: "Respiratory rate", unit: "breaths/min", digits: 1),
+        Spec(field: "vo2_max_avg_30d", label: "VO\u{2082} max", unit: "mL/kg/min", digits: 1)]),
+    Group(title: "Gait & Mobility", specs: [
         Spec(field: "walking_speed_avg_30d", label: "Walking speed", unit: "km/hr", digits: 2),
         Spec(field: "walking_step_length_avg_30d", label: "Step length", unit: "cm", digits: 1),
         Spec(field: "walking_double_support_pct_avg_30d", label: "Double support", unit: "%", digits: 1),
@@ -81,7 +78,10 @@ struct PromopMetricsView: View {
                     if let summary {
                         header(summary)
                         let byField = Dictionary(uniqueKeysWithValues: summary.metrics.map { ($0.field, $0) })
-                        ForEach(groups, id: \.title) { group in
+                        ForEach(groups.filter { group in
+                            // Gait & Mobility is shown only when the patient has something in it.
+                            group.title != "Gait & Mobility" || group.specs.contains { byField[$0.field]?.value != nil }
+                        }, id: \.title) { group in
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("\(group.title) (30-day)").font(.headline)
                                     .accessibilityAddTraits(.isHeader)
