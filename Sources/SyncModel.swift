@@ -160,7 +160,7 @@ final class SyncModel: ObservableObject {
             guard let http = resp as? HTTPURLResponse else { status = "No response."; return false }
             guard http.statusCode == 200 else {
                 status = http.statusCode == 404
-                    ? "That code is not valid or has expired. Make a new one on the Wearables tab."
+                    ? "That code is not valid or has expired. Set this phone up again from the Sync tab."
                     : "Promop answered \(http.statusCode)."
                 return false
             }

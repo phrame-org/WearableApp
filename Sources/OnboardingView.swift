@@ -4,7 +4,6 @@ import SwiftUI
 /// patient record), then the wearable the member has and what it needs.
 struct OnboardingView: View {
     @EnvironmentObject var model: SyncModel
-    @Environment(\.openURL) private var openURL
 
     enum Step { case server, account, device, apple, other(Wearable) }
     enum Wearable: String, CaseIterable, Identifiable {
@@ -216,12 +215,9 @@ struct OnboardingView: View {
     private func otherStep(_ w: Wearable) -> some View {
         Group {
             Section(header: Text(w.rawValue),
-                    footer: Text("\(w.provider) connects to Promop from its own website, where you sign in to your \(w.provider) account and approve sharing. You need your \(w.provider) email and password. This takes a minute and has to be done once; Promop then keeps your data up to date.")) {
-                Text("1. Open Promop in your browser and sign in with the account you just used.\n2. Go to the Wearables tab and choose Connect \(w.provider).\n3. Approve sharing on \(w.provider)'s page.")
+                    footer: Text("You will sign in to your \(w.provider) account on \(w.provider)'s own page and approve sharing. You need your \(w.provider) email and password. This takes a minute and has to be done once; your data then keeps itself up to date.")) {
+                Text("Tap Done, open the Settings tab and choose Connect \(w.provider).")
                     .font(.callout)
-                Button("Open Promop") {
-                    if let base = AccountAPI.normalized(model.host), let url = URL(string: base) { openURL(url) }
-                }
             }
             Section(footer: Text("If you also wear an Apple Watch, or just carry this iPhone, you can add Apple Health too.")) {
                 Button("Also connect Apple Health") { go(.apple) }

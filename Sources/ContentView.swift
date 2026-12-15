@@ -63,14 +63,6 @@ struct SyncView: View {
                         TextField("https://…", text: $model.host)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
-                    Section(header: Text("Or connect with a code"), footer: Text("Make a code on the Wearables tab in Promop. It works once and expires in 15 minutes.")) {
-                        TextField("8-character code", text: $model.code)
-                            .textInputAutocapitalization(.characters).autocorrectionDisabled()
-                    }
-                    Section {
-                        Button(model.busy ? "Connecting…" : "Connect") { Task { await model.connect() } }
-                            .disabled(model.busy || model.code.count < 8)
-                    }
                 }
                 Section(header: Text("What this phone's Health app holds"),
                         footer: Text("Looks at the last 30 days on this phone only. Nothing is sent.")) {
