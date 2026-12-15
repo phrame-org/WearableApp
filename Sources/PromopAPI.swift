@@ -20,8 +20,15 @@ struct SummaryMetric: Decodable, Identifiable {
     let window: Window?
     let days: [SummaryDay]
     let sources: [SummarySource]
+    /// The standard code the metric is stored under, when the server sends one (older servers do not).
+    let standardCode: StandardCode?
 
     struct Window: Decodable { let start: String; let end: String }
+}
+
+struct StandardCode: Decodable {
+    let system: String?
+    let code: String?
 }
 
 struct SummaryDay: Decodable, Identifiable {

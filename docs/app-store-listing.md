@@ -40,7 +40,8 @@ HOW IT WORKS
 
 WHAT YOU SEE
 • A tile for each connected device, with your recent activity, sleep, body and heart measures.
-• Written recommendations based on your own trends, where your organisation turns them on.
+• A short AI-written summary above each section, with gentle suggestions based on your own trends, where your organisation turns them on. Not medical advice.
+• Tap any measure for its full chart.
 
 YOUR DATA, YOUR CONTROL
 • Nothing is read until you grant access, and you can change it at any time in Settings > Health.
@@ -50,7 +51,8 @@ YOUR DATA, YOUR CONTROL
 
 IMPORTANT
 • This app is not a medical device. It does not diagnose or treat any condition and does not
-  replace advice from your clinician.
+  replace advice from your clinician. The AI-written summaries can be wrong: check with your
+  care team before acting on them.
 • You need an account with a PHRAME organisation. Sign-up is in the app for organisations that
   accept it.
 • iOS decides when background apps run. If you swipe the app away in the app switcher, or turn off
@@ -103,6 +105,14 @@ Health data is used only to show the patient their trends and to share it with t
 they joined, as they have permitted. It is not used for advertising or marketing, not sold, and
 not used to train AI models. The privacy policy is at [PRIVACY URL].
 
+AI-WRITTEN SUMMARIES
+Each Wearables section can show a short summary and suggestions written by Claude, a large language
+model from Anthropic, run by the PHRAME server (the app never contacts Anthropic). Only numbers
+under their metric labels are sent (for example "median daily steps: 5,796"): no name, email,
+identifier, date or diagnosis. Each summary is labelled "AI-written summary" and "Not medical advice;
+check with your care team" in the app. Organisations can switch the feature off, and then no
+summary appears. The demo account shows them.
+
 BACKGROUND MODES
 The app uses background fetch and processing, plus HealthKit background delivery, only to upload
 new Health samples to the patient's PHRAME account when iOS wakes it. It uses no location, audio
@@ -119,6 +129,14 @@ CONTACT
 - **Screenshots**: 6.9-inch iPhone (1320x2868) is required. 5 or 6 shots: Sync, Wearables tiles,
   Settings, onboarding, Health permission sheet.
 - **App Privacy answers**: match `Sources/PrivacyInfo.xcprivacy`. Health, Fitness, Email, Name,
-  linked to the user, not used for tracking, purpose App Functionality.
+  linked to the user, not used for tracking, purpose App Functionality. The AI-written summaries
+  add no new data type and no new purpose: they are generated on the PHRAME server from
+  de-identified numbers (no name, email, identifier, date or diagnosis), which Anthropic processes
+  on PHRAME's behalf and does not keep to train models. Apple counts data a third party handles for
+  you as collected, so the answers stay Health and Fitness, linked, not tracking, App Functionality,
+  and the privacy policy names Anthropic. Do not tick "Third-party advertising", "Developer's
+  advertising" or "Analytics". **Confirm before submitting** that PHRAME's Anthropic agreement
+  excludes training on API data and sets the retention you want, since the listing and policy
+  promise that.
 - **Export compliance**: already declared (`ITSAppUsesNonExemptEncryption` is false).
 - **Content rights, copyright line**: `2026 HealthKey, Inc.`

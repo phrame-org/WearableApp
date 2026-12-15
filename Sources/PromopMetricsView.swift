@@ -251,6 +251,18 @@ private struct MetricDetail: View {
             d.day.map { Point(day: $0, value: d.value, series: spec.label, inWindow: d.inWindow) } }
     }
 
+    /// The code this measure is stored under, so a clinician or researcher can look it up.
+    private func codeRow(_ sc: StandardCode) -> some View {
+        HStack(spacing: 6) {
+            Text("Standard code").font(.footnote).foregroundColor(.secondary)
+            if let system = sc.system, let code = sc.code {
+                Text("\(system) \(code)").font(.footnote.monospaced()).textSelection(.enabled)
+            } else {
+                Text("None (no standard code exists for this measure)").font(.footnote).foregroundColor(.secondary)
+            }
+        }
+    }
+
     private var windowRange: ClosedRange<Date>? {
         guard let w = metric?.window, let a = SummaryDay.parser.date(from: w.start),
               let b = SummaryDay.parser.date(from: w.end), a <= b else { return nil }
@@ -268,6 +280,7 @@ private struct MetricDetail: View {
                         }
                     }
                     if let agg = metric?.aggregate { Text(agg).font(.footnote).foregroundColor(.secondary) }
+                    if let sc = metric?.standardCode { codeRow(sc) }
                     if points.isEmpty {
                         Text("No daily values yet.").foregroundColor(.secondary)
                     } else {

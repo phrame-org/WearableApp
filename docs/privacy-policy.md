@@ -57,6 +57,12 @@ used only to provide the health features described here.
 - PHRAME, as processor, and its infrastructure providers: Google Cloud for hosting, and SendGrid
   for service emails (which never contain health information). The full list is on the
   [Privacy and Security](https://phrame.org/privacy-security/) page.
+- Anthropic, which provides the AI model (Claude) that writes the short summary and suggestions
+  above each Wearables section, when your organisation has turned that on. PHRAME's server, not the
+  app, sends it only numbers under their metric labels (for example "median daily steps"), with no
+  name, email, identifier, date or diagnosis. Anthropic processes them on PHRAME's behalf and does
+  not use them to train its models. The summaries are labelled as AI-written and are not medical
+  advice.
 - Garmin, Oura or WHOOP, only to the extent that you connect them (the app asks them for your data;
   it does not send your Health data to them).
 
