@@ -217,6 +217,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun needHealthPermission() { health = HealthState.NEEDS_PERMISSION }
     fun healthPermissionDenied() { health = HealthState.FAILED; healthMessage = "Permission was not granted, so nothing was read." }
 
+    var deleteError by mutableStateOf<String?>(null); private set
+    var deleting by mutableStateOf(false); private set
+
+    /** Deletes the account on the server, then returns to the first screen like signing out. */
+    fun deleteAccount() {
+        val base = baseUrl ?: return
+        deleteError = null; deleting = true
+        viewModelScope.launch {
+            try {
+                api.deleteAccount(base)
+                HealthSyncWorker.cancel(getApplication())
+                summary = null; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
+            } catch (e: ApiException) {
+                deleteError = e.message
+            } catch (e: Exception) {
+                deleteError = "The account could not be deleted: ${e.message}"
+            } finally { deleting = false }
+        }
+    }
+
     fun signOut() {
         val base = baseUrl ?: return
         viewModelScope.launch {

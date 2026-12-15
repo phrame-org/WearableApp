@@ -150,6 +150,16 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         store.clearAccount()
     }
 
+    /** Permanently deletes the signed-in account and its data on the server, then forgets it here. */
+    suspend fun deleteAccount(base: String) {
+        val r = send(base, "/api/patient-info/me/", "DELETE", JSONObject().put("confirm", "DELETE"))
+        if (r.code !in 200..299) {
+            throw ApiException(if (r.code == 401 || r.code == 403) "Sign in again, then delete your account."
+            else failure(r.body, r.code), r.code)
+        }
+        store.clearAccount()
+    }
+
     // Data
 
     /** The 30-day aggregates, refreshing the token once if it has expired. */

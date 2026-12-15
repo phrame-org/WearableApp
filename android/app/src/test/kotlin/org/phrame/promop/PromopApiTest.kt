@@ -234,4 +234,23 @@ class PromopApiTest {
         assertTrue(e!!.message!!.contains("520") && e.message!!.contains("Refresh"))
         assertEquals(2, server.requestCount)
     }
+
+    @Test fun deleteAccountSendsConfirmAndForgetsTheAccount() = runTest {
+        store.email = "a@example.org"; store.userId = "u1"; store.onboarded = true
+        reply(204, "")
+        api.deleteAccount(base)
+        val req = server.takeRequest()
+        assertEquals("DELETE", req.method)
+        assertEquals("/api/patient-info/me/", req.path)
+        assertTrue(req.body.readUtf8().contains("\"confirm\":\"DELETE\""))
+        assertEquals(null, store.email); assertEquals(null, store.userId)
+    }
+
+    @Test fun deleteAccountFailureKeepsTheAccount() = runTest {
+        store.email = "a@example.org"; store.userId = "u1"
+        reply(403, "{}")
+        val e = runCatching { api.deleteAccount(base) }.exceptionOrNull()
+        assertTrue(e!!.message!!.contains("Sign in again"))
+        assertEquals("a@example.org", store.email)
+    }
 }
