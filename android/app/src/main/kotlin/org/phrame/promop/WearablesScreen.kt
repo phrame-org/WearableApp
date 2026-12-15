@@ -29,7 +29,12 @@ import androidx.compose.foundation.layout.heightIn
 fun WearablesScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { if (vm.summary == null) vm.load() }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("PHRAME") }, actions = {
+        TopAppBar(title = {
+            Column {
+                Text("PHRAME")
+                Text("Wearable Analytics", style = MaterialTheme.typography.bodySmall)
+            }
+        }, actions = {
             TextButton({ vm.load() }) { Text("Refresh") }
             IconButton({ vm.settingsOpen = true }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
         })
