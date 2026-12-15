@@ -1,7 +1,5 @@
 package org.phrame.promop
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -10,7 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -25,7 +22,8 @@ fun OnboardingScreen(vm: AppViewModel) {
     var showPassword by remember { mutableStateOf(false) }
     var given by remember { mutableStateOf("") }
     var family by remember { mutableStateOf("") }
-    val context = LocalContext.current
+    // The provider's own consent page, shown in the app: no browser, no website.
+    vm.consent?.let { (s, url, cookies) -> ConsentScreen(vm, s, url, cookies); return }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Welcome to PHRAME") }) }) { pad ->
         Column(
@@ -101,14 +99,29 @@ fun OnboardingScreen(vm: AppViewModel) {
                 }
                 Step.GUIDE, Step.CONNECTED -> {
                     val w = vm.wearable
-                    if (w?.provider != null) {
+                    val service = when (w) {
+                        Wearable.GARMIN -> Service.GARMIN
+                        Wearable.OURA -> Service.OURA
+                        Wearable.WHOOP -> Service.WHOOP
+                        else -> null
+                    }
+                    if (service != null && w != null) {
+                        LaunchedEffect(service) { vm.refreshServices() }
+                        val st = vm.services[service] ?: ConnectionStatus()
+                        val busy = service in vm.serviceBusy
                         Text(w.label, style = MaterialTheme.typography.titleMedium)
-                        Text("${w.provider} connects to Promop from its own website, where you sign in to your ${w.provider} account and approve sharing. You need your ${w.provider} email and password. Promop then keeps your data up to date.")
-                        Text("1. Open Promop in your browser and sign in with the account you just used.\n2. Go to the Wearables tab and choose Connect ${w.provider}.\n3. Approve sharing on ${w.provider}'s page.\n4. Come back here and tap Done.")
-                        Button({ vm.baseUrl?.let { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }) { Text("Open Promop") }
+                        Text("You sign in to your ${service.label} account and approve sharing on ${service.label}'s own page, shown right here in the app. You need your ${service.label} email and password. This takes a minute and has to be done once; your data then keeps arriving by itself.")
+                        when {
+                            !st.configured -> Text("${service.label} is not set up on this server.", style = MaterialTheme.typography.bodySmall)
+                            st.connected -> Text("${service.label} is connected", color = MaterialTheme.colorScheme.primary)
+                            else -> Button(enabled = !busy, onClick = { vm.connectService(service) }) { Text("Connect ${service.label}") }
+                        }
+                        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        vm.serviceMessage[service]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     } else {
                         Text("Android phone", style = MaterialTheme.typography.titleMedium)
-                        Text("Sending data from this phone's Health Connect is not in this version yet. You can still see everything that Garmin, Oura or WHOOP send to Promop, in the next screen.")
+                        Text("This phone's Health Connect can send your steps, sleep, heart rate and more. You choose what to share.")
+                        HealthConnectCard(vm)
                     }
                     Button({ vm.finishOnboarding() }, enabled = !vm.working) { Text("Done") }
                     TextButton({ vm.go(Step.DEVICE) }) { Text("Back") }

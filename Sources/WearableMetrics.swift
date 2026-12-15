@@ -41,7 +41,7 @@ final class WearableMetrics: ObservableObject {
             .respiratoryRate, .vo2Max, .distanceWalkingRunning, .flightsClimbed, .heartRate,
             .bodyMassIndex, .bodyFatPercentage, .bloodPressureSystolic, .bloodPressureDiastolic,
             .walkingSpeed, .walkingStepLength, .walkingDoubleSupportPercentage, .walkingHeartRateAverage,
-            .activeEnergyBurned, .basalEnergyBurned, .bodyMass, .height,
+            .activeEnergyBurned, .basalEnergyBurned, .bodyMass,
         ]
         var set = Set<HKObjectType>(ids.map { qt($0) })
         set.insert(HKCategoryType(.sleepAnalysis))
@@ -81,7 +81,6 @@ final class WearableMetrics: ObservableObject {
         let sys = await overall(.bloodPressureSystolic, .discreteAverage, .millimeterOfMercury(), start) { $0.averageQuantity() }
         let dia = await overall(.bloodPressureDiastolic, .discreteAverage, .millimeterOfMercury(), start) { $0.averageQuantity() }
         let mass = await overall(.bodyMass, .discreteAverage, .gramUnit(with: .kilo), start) { $0.averageQuantity() }
-        let height = await overall(.height, .discreteAverage, .meter(), start) { $0.averageQuantity() }
         let workout = await workoutMinutes(start)
         // Gait
         let speed = await overall(.walkingSpeed, .discreteAverage, HKUnit.meter().unitDivided(by: .second()), start) { $0.averageQuantity() }
@@ -123,7 +122,6 @@ final class WearableMetrics: ObservableObject {
                 t("light", "Avg light sleep", "hrs", sleep.light),
                 t("rem", "Avg REM sleep", "hrs", sleep.rem),
                 t("awake", "Avg time awake at night", "hrs", sleep.awake),
-                t("latency", "Avg time to fall asleep", "min", nil, note: na),
                 t("inbed", "Avg time in bed", "hrs", nil, note: na),
             ]),
             MetricGroup(id: "fitness", title: "Fitness", tiles: [
@@ -133,7 +131,6 @@ final class WearableMetrics: ObservableObject {
             ]),
             MetricGroup(id: "body", title: "Body", tiles: [
                 t("mass", "Body mass", "kg", mass),
-                t("height", "Height", "cm", height.map { $0 * 100 }),
                 t("bmi", "Body mass index", "kg/m\u{00B2}", bmi),
                 t("fat", "Body fat", "%", fat.map { $0 * 100 }),
                 t("water", "Body water", "%", nil, note: na),
@@ -148,7 +145,6 @@ final class WearableMetrics: ObservableObject {
             MetricGroup(id: "activity", title: "Activity", tiles: [
                 t("steps", "Median daily steps", "steps", Self.median(steps), 0),
                 t("active_min", "Exercise (intensity) minutes / day", "min", Self.mean(exercise), 0),
-                t("activity_time", "Activity time, medium + high", "min/day", nil, note: "Oura reports this."),
                 t("workout", "Workout minutes", "min per workout day", workout, 0),
                 MetricTile(id: "trend", label: "Activity trend", unit: "",
                            value: Self.trend(steps), note: nil),

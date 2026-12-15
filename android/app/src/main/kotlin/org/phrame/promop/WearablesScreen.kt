@@ -51,6 +51,9 @@ fun WearablesScreen(vm: AppViewModel) {
             }
             items(SECTIONS) { section ->
                 val summary = vm.summary ?: return@items
+                // Gait & Mobility is shown only when the patient has something in it.
+                if (section.key == "gait-mobility" &&
+                    section.specs.none { summary.metrics[it.field]?.let { m -> m.number != null || m.text != null } == true }) return@items
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${section.title} (30-day)", style = MaterialTheme.typography.titleMedium)
                     section.key?.let { vm.notes[it] }?.let { NoteCard(it) }
