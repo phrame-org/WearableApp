@@ -12,13 +12,13 @@ Promop serves the SDK's routes itself; see promop (phrame-org/promop) AGENTS.md,
 5. First launch walks through onboarding: pick the server (default `https://promop.phrame.org`, or any
    other Promop address), create an account or sign in (either way Promop makes sure a patient record
    exists), then choose the wearable. Apple Health connects straight away; Garmin, Oura and WHOOP are
-   finished in Promop's Wearables tab in a browser. The older route still works: Sync tab -> enter
-   host + a code made on the Wearables tab.
+   connected right there in the app, on the provider's own sign-in page, with no trip to the website.
+   The older route still works: Sync tab -> enter host + a code made on the Wearables tab.
 
 ## Android (`android/`)
 A Kotlin / Jetpack Compose app that does the same onboarding (server, account, wearable) and shows
-the same Wearables tiles plus Promop's written recommendations. Garmin, Oura and WHOOP are connected on
-Promop itself; sending this phone's own data from Health Connect is not built yet. The calls both apps
+the same Wearables tiles plus Promop's written recommendations. Garmin, Oura and WHOOP are connected in
+the app (during onboarding or in Settings), and Health Connect is set up there too. The calls both apps
 make are listed in [docs/api.md](docs/api.md).
 
     cd android && gradle test assembleDebug      # APK in app/build/outputs/apk/debug/
