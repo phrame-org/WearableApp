@@ -82,8 +82,8 @@ The account is verified and already has a patient record. Please use this accoun
 creating one, as new sign-ups need email verification.
 
 TO TEST
-1. Launch the app. On the first screen tap "Use promop.phrame.org", then sign in with the demo
-   account.
+1. Launch the app. On the first screen keep the default server and tap "Continue", choose
+   "I have an account" and sign in with the demo account.
 2. Choose Apple Health, tap "Allow Health access and connect" and allow the Health permissions. The app reads Health data; it
    never writes to it.
 3. The Sync tab then shows "Connected to Promop". On a simulator or a device with no Health data,
