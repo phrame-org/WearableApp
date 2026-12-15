@@ -109,7 +109,8 @@ AI-WRITTEN SUMMARIES
 Each Wearables section can show a short summary and suggestions written by Claude, a large language
 model from Anthropic, run by the PHRAME server (the app never contacts Anthropic). Only numbers
 under their metric labels are sent (for example "median daily steps: 5,796"): no name, email,
-identifier, date or diagnosis. Each summary is labelled "AI-written summary" and "Not medical advice;
+identifier, date or diagnosis. Your email address, the one piece of contact information tied to your
+account, is never sent to Anthropic. Each summary is labelled "AI-written summary" and "Not medical advice;
 check with your care team" in the app. Organisations can switch the feature off, and then no
 summary appears. The demo account shows them.
 
