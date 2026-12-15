@@ -197,4 +197,20 @@ final class AccountAPITests: XCTestCase {
         XCTAssertEqual(AccountAPI.failure(Data("{}".utf8), 429), "Too many tries. Wait a few minutes and try again.")
         XCTAssertEqual(AccountAPI.failure(Data("nope".utf8), 500), "Promop answered 500.")
     }
+
+    func testSectionNotesDecodeAndAreEmptyWhenOff() async throws {
+        var available = true
+        StubProtocol.handler = { r in
+            if StubProtocol.path(r) == "/api/v1/user/" { return (200, ["user": ["own_patient_person_id": 42]]) }
+            let on: [String: Any] = ["available": true, "sections": ["sleep": ["summary": "Sleep is steady.", "recommendations": ["Go to bed earlier"]]]]
+            let off: [String: Any] = ["available": false]
+            return (200, available ? on : off)
+        }
+        let notes = try await AccountAPI.sectionNotes(base: base)
+        XCTAssertEqual(notes["sleep"], SectionNote(summary: "Sleep is steady.", recommendations: ["Go to bed earlier"]))
+        XCTAssertEqual(StubProtocol.seen.last?.path, "/api/v1/patient-records/42/wearable-summaries/")
+        available = false
+        let off = try await AccountAPI.sectionNotes(base: base)
+        XCTAssertTrue(off.isEmpty)
+    }
 }
