@@ -32,8 +32,8 @@ targets:
       properties:
         CFBundleDisplayName: PHRAME Wearable Analytics
         UILaunchScreen: {}
-        NSHealthShareUsageDescription: Promop reads your Apple Health data so your care team can see your activity, sleep and vitals.
-        NSHealthUpdateUsageDescription: Promop does not write to Apple Health.
+        NSHealthShareUsageDescription: PHRAME reads your Apple Health data (activity, sleep, heart and other vitals) and sends it to your care team's PHRAME account so they can see it. It is never used for advertising or shared with data brokers.
+        NSHealthUpdateUsageDescription: PHRAME does not write to Apple Health.
         ITSAppUsesNonExemptEncryption: false   # HTTPS only, so no export-compliance questionnaire
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

@@ -118,6 +118,16 @@ enum AccountAPI {
         }
     }
 
+    /// Permanently deletes the signed-in patient's account and all its data on the server
+    /// (App Store guideline 5.1.1(v)). Throws with the server's words if it refuses.
+    static func deleteAccount(base: String) async throws {
+        let (data, code) = try await send(base, "/api/patient-info/me/", method: "DELETE", body: ["confirm": "DELETE"])
+        guard (200..<300).contains(code) else {
+            throw AccountError.message(code == 401 || code == 403
+                ? "Sign in again, then delete your account." : failure(data, code))
+        }
+    }
+
     // MARK: Plumbing
 
     static func send(_ base: String, _ path: String, method: String? = nil,

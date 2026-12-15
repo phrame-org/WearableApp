@@ -160,7 +160,7 @@ final class SyncModel: ObservableObject {
             guard let http = resp as? HTTPURLResponse else { status = "No response."; return false }
             guard http.statusCode == 200 else {
                 status = http.statusCode == 404
-                    ? "That code is not valid or has expired. Make a new one on the Wearables tab."
+                    ? "That code is not valid or has expired. Set this phone up again from the Sync tab."
                     : "Promop answered \(http.statusCode)."
                 return false
             }
@@ -202,6 +202,16 @@ final class SyncModel: ObservableObject {
     func sendExerciseTime() async {
         guard connected else { return }
         await engine.sendExercise()
+    }
+
+    /// Deletes the account on the server first; only when that succeeds does this phone disconnect.
+    /// Returns an error message, or nil.
+    func deleteAccount() async -> String? {
+        guard let base = AccountAPI.normalized(host) else { return "That host is not a valid URL." }
+        busy = true; defer { busy = false }
+        do { try await AccountAPI.deleteAccount(base: base) } catch { return error.localizedDescription }
+        disconnect()
+        return nil
     }
 
     func disconnect() {

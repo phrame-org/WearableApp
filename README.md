@@ -13,7 +13,6 @@ Promop serves the SDK's routes itself; see promop (phrame-org/promop) AGENTS.md,
    other Promop address), create an account or sign in (either way Promop makes sure a patient record
    exists), then choose the wearable. Apple Health connects straight away; Garmin, Oura and WHOOP are
    connected right there in the app, on the provider's own sign-in page, with no trip to the website.
-   The older route still works: Sync tab -> enter host + a code made on the Wearables tab.
 
 ## Android (`android/`)
 A Kotlin / Jetpack Compose app that does the same onboarding (server, account, wearable) and shows
