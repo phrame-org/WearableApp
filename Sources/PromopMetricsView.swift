@@ -32,7 +32,6 @@ private let groups: [Group] = [
         Spec(field: "flights_climbed_per_day_30d", label: "Flights climbed", unit: "per day", digits: 0)]),
     Group(title: "Body", specs: [
         Spec(field: "body_mass_avg_30d", label: "Body mass", unit: "kg", digits: 1),
-        Spec(field: "body_height_cm_avg_30d", label: "Height", unit: "cm", digits: 1),
         Spec(field: "body_bmi_avg_30d", label: "Body mass index", unit: "kg/m\u{00B2}", digits: 1),
         Spec(field: "body_fat_pct_avg_30d", label: "Body fat", unit: "%", digits: 1),
         Spec(field: "body_water_pct_avg_30d", label: "Body water", unit: "%", digits: 1),

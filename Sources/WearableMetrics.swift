@@ -41,7 +41,7 @@ final class WearableMetrics: ObservableObject {
             .respiratoryRate, .vo2Max, .distanceWalkingRunning, .flightsClimbed, .heartRate,
             .bodyMassIndex, .bodyFatPercentage, .bloodPressureSystolic, .bloodPressureDiastolic,
             .walkingSpeed, .walkingStepLength, .walkingDoubleSupportPercentage, .walkingHeartRateAverage,
-            .activeEnergyBurned, .basalEnergyBurned, .bodyMass, .height,
+            .activeEnergyBurned, .basalEnergyBurned, .bodyMass,
         ]
         var set = Set<HKObjectType>(ids.map { qt($0) })
         set.insert(HKCategoryType(.sleepAnalysis))
@@ -81,7 +81,6 @@ final class WearableMetrics: ObservableObject {
         let sys = await overall(.bloodPressureSystolic, .discreteAverage, .millimeterOfMercury(), start) { $0.averageQuantity() }
         let dia = await overall(.bloodPressureDiastolic, .discreteAverage, .millimeterOfMercury(), start) { $0.averageQuantity() }
         let mass = await overall(.bodyMass, .discreteAverage, .gramUnit(with: .kilo), start) { $0.averageQuantity() }
-        let height = await overall(.height, .discreteAverage, .meter(), start) { $0.averageQuantity() }
         let workout = await workoutMinutes(start)
         // Gait
         let speed = await overall(.walkingSpeed, .discreteAverage, HKUnit.meter().unitDivided(by: .second()), start) { $0.averageQuantity() }
@@ -132,7 +131,6 @@ final class WearableMetrics: ObservableObject {
             ]),
             MetricGroup(id: "body", title: "Body", tiles: [
                 t("mass", "Body mass", "kg", mass),
-                t("height", "Height", "cm", height.map { $0 * 100 }),
                 t("bmi", "Body mass index", "kg/m\u{00B2}", bmi),
                 t("fat", "Body fat", "%", fat.map { $0 * 100 }),
                 t("water", "Body water", "%", nil, note: na),
