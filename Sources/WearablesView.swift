@@ -37,6 +37,8 @@ struct OnDeviceMetricsView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Wearables")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .principal) { PhrameTitle() } }
             .refreshable { await metrics.load() }
             .task { await metrics.load() }
         }
@@ -79,5 +81,16 @@ struct WearablesView: View {
 
     var body: some View {
         if model.connected { PromopMetricsView() } else { OnDeviceMetricsView() }
+    }
+}
+
+/// "PHRAME" with "Wearable Analytics" under it, as the Wearables page's title.
+struct PhrameTitle: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("PHRAME").font(.headline)
+            Text("Wearable Analytics").font(.caption).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

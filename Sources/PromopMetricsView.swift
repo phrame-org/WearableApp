@@ -102,6 +102,8 @@ struct PromopMetricsView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Wearables")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .principal) { PhrameTitle() } }
             .refreshable { await load() }
             .task { await load() }
             .sheet(item: $picked) { MetricDetail(spec: $0.spec, metric: $0.metric) }
