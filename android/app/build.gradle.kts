@@ -14,6 +14,17 @@ android {
         versionCode = 1
         versionName = "1.0.0"
     }
+    // A debug key kept in the repo, so every debug build (CI's included) is signed alike and installs
+    // over the last one without uninstalling it. It is the standard public debug key's password and
+    // protects nothing: release builds are signed with a key that is not in the repo.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     buildTypes {
         release { isMinifyEnabled = false }
     }
