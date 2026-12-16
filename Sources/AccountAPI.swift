@@ -118,6 +118,36 @@ enum AccountAPI {
         }
     }
 
+    /// Permanently deletes the signed-in patient's account and all its data on the server
+    /// (App Store guideline 5.1.1(v)). Throws with the server's words if it refuses.
+    static func deleteAccount(base: String) async throws {
+        let (data, code) = try await send(base, "/api/patient-info/me/", method: "DELETE", body: ["confirm": "DELETE"])
+        guard (200..<300).contains(code) else {
+            throw AccountError.message(code == 401 || code == 403
+                ? "Sign in again, then delete your account." : failure(data, code))
+        }
+    }
+
+    /// The note Claude wrote for each Wearables section, keyed as the server keys sections
+    /// (`activity`, `sleep`, `body`, `cardiovascular`, `gait-mobility`). Empty when the server has
+    /// the feature off. Needs the signed-in session, not the SDK's tokens.
+    static func sectionNotes(base: String) async throws -> [String: SectionNote] {
+        let (userData, userCode) = try await send(base, "/api/v1/user/", method: "GET")
+        guard userCode == 200,
+              let obj = try? JSONSerialization.jsonObject(with: userData) as? [String: Any],
+              let user = obj["user"] as? [String: Any],
+              let id = (user["own_patient_person_id"] as? NSNumber) ?? (user["person_id"] as? NSNumber)
+        else { return [:] }
+        let (data, code) = try await send(base, "/api/v1/patient-records/\(id)/wearable-summaries/", method: "GET")
+        guard code == 200, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              j["available"] as? Bool == true, let sections = j["sections"] as? [String: Any] else { return [:] }
+        return sections.reduce(into: [:]) { out, pair in
+            guard let s = pair.value as? [String: Any] else { return }
+            out[pair.key] = SectionNote(summary: s["summary"] as? String ?? "",
+                                        recommendations: s["recommendations"] as? [String] ?? [])
+        }
+    }
+
     // MARK: Plumbing
 
     static func send(_ base: String, _ path: String, method: String? = nil,
@@ -152,3 +182,5 @@ enum AccountAPI {
         return code == 429 ? "Too many tries. Wait a few minutes and try again." : "Promop answered \(code)."
     }
 }
+
+struct SectionNote: Equatable { let summary: String; let recommendations: [String] }

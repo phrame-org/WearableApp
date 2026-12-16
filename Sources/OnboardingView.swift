@@ -4,7 +4,7 @@ import SwiftUI
 /// patient record), then the wearable the member has and what it needs.
 struct OnboardingView: View {
     @EnvironmentObject var model: SyncModel
-    @Environment(\.openURL) private var openURL
+    @StateObject private var accounts = ConnectedAccountsModel()
 
     enum Step { case server, account, device, apple, other(Wearable) }
     enum Wearable: String, CaseIterable, Identifiable {
@@ -57,6 +57,31 @@ struct OnboardingView: View {
             .overlay { if working { ProgressView().controlSize(.large) } }
         }
         .navigationViewStyle(.stack)
+        // Garmin, Oura and WHOOP finish on the provider's own page, shown here: no browser, no website.
+        .sheet(isPresented: Binding(get: { accounts.consent != nil }, set: { if !$0 { accounts.consent = nil } })) {
+            if let c = accounts.consent, let b = AccountAPI.normalized(model.host) {
+                NavigationView {
+                    ConnectWebView(url: c.url, base: b, service: c.service) { outcome in
+                        Task {
+                            await accounts.finished(outcome, c.service, base: b)
+                            // Oura and WHOOP read their days when asked: do it now so the first screen has data.
+                            if outcome == .connected, c.service.hasSync { await accounts.sync(c.service, base: b) }
+                        }
+                    }
+                    .navigationTitle("Connect \(c.service.name)").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { accounts.consent = nil } } }
+                }
+            }
+        }
+    }
+
+    private func service(for w: Wearable) -> WearableService? {
+        switch w {
+        case .garmin: return .garmin
+        case .oura: return .oura
+        case .whoop: return .whoop
+        default: return nil
+        }
     }
 
     private func go(_ s: Step) { error = ""; notice = ""; step = s }
@@ -214,13 +239,23 @@ struct OnboardingView: View {
     // MARK: 5. Garmin, Oura, WHOOP
 
     private func otherStep(_ w: Wearable) -> some View {
-        Group {
+        let s = service(for: w)
+        let base = AccountAPI.normalized(model.host)
+        let st = s.flatMap { accounts.status[$0] } ?? ConnectionStatus()
+        let busy = s.map { accounts.busy.contains($0) } ?? false
+        return Group {
             Section(header: Text(w.rawValue),
-                    footer: Text("\(w.provider) connects to Promop from its own website, where you sign in to your \(w.provider) account and approve sharing. You need your \(w.provider) email and password. This takes a minute and has to be done once; Promop then keeps your data up to date.")) {
-                Text("1. Open Promop in your browser and sign in with the account you just used.\n2. Go to the Wearables tab and choose Connect \(w.provider).\n3. Approve sharing on \(w.provider)'s page.")
-                    .font(.callout)
-                Button("Open Promop") {
-                    if let base = AccountAPI.normalized(model.host), let url = URL(string: base) { openURL(url) }
+                    footer: Text("You sign in to your \(w.provider) account and approve sharing on \(w.provider)'s own page, shown right here in the app. You need your \(w.provider) email and password. This takes a minute and has to be done once; your data then keeps arriving by itself.")) {
+                if let s, let base {
+                    if !st.configured {
+                        Text("\(s.name) is not set up on this server.").foregroundColor(.secondary)
+                    } else if st.connected {
+                        Label("\(s.name) is connected", systemImage: "checkmark.circle.fill").foregroundColor(.green)
+                    } else {
+                        Button("Connect \(s.name)") { Task { await accounts.connect(s, base: base) } }.disabled(busy)
+                    }
+                    if busy { ProgressView() }
+                    if let m = accounts.message[s] { Text(m).font(.footnote) }
                 }
             }
             Section(footer: Text("If you also wear an Apple Watch, or just carry this iPhone, you can add Apple Health too.")) {
@@ -229,5 +264,6 @@ struct OnboardingView: View {
                 Button("Back") { go(.device) }.foregroundColor(.secondary)
             }
         }
+        .task { if let base { await accounts.refresh(base: base) } }
     }
 }

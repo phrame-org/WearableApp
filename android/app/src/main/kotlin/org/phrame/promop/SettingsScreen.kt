@@ -94,7 +94,7 @@ fun SettingsScreen(vm: AppViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun ConsentScreen(vm: AppViewModel, service: Service, url: String, cookies: List<String>) {
+internal fun ConsentScreen(vm: AppViewModel, service: Service, url: String, cookies: List<String>) {
     val base = vm.baseUrl ?: return
     BackHandler { vm.cancelConsent() }
     run {

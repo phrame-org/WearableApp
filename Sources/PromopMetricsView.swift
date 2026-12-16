@@ -3,53 +3,47 @@ import Charts
 
 /// Display details for each aggregate, grouped as on the web Wearables tab.
 private struct Spec { let field: String; let label: String; let unit: String; let digits: Int }
-private struct Group { let title: String; let specs: [Spec] }
+private struct Group { let key: String; let title: String; let specs: [Spec] }
 
 private let groups: [Group] = [
-    Group(title: "Cardiovascular", specs: [
-        Spec(field: "resting_heart_rate_avg_30d", label: "Resting heart rate", unit: "bpm", digits: 0),
-        Spec(field: "hrv_sdnn_avg_30d", label: "HRV SDNN", unit: "ms", digits: 1),
-        Spec(field: "hrv_rmssd_avg_30d", label: "HRV RMSSD", unit: "ms", digits: 1),
-        Spec(field: "heart_rate_mean_avg_30d", label: "Avg daily heart rate", unit: "bpm", digits: 1),
-        Spec(field: "heart_rate_max_avg_30d", label: "Avg daily max heart rate", unit: "bpm", digits: 1),
-        Spec(field: "systolic_bp_avg_30d", label: "Avg systolic BP", unit: "mmHg", digits: 1),
-        Spec(field: "diastolic_bp_avg_30d", label: "Avg diastolic BP", unit: "mmHg", digits: 1),
-        Spec(field: "heart_rate_min_avg_30d", label: "Avg daily min heart rate", unit: "bpm", digits: 1)]),
-    Group(title: "Respiratory", specs: [
-        Spec(field: "oxygen_saturation_min_30d", label: "Min SpO\u{2082}", unit: "%", digits: 1),
-        Spec(field: "oxygen_saturation_avg_30d", label: "Avg SpO\u{2082}", unit: "%", digits: 1),
-        Spec(field: "respiratory_rate_avg_30d", label: "Respiratory rate", unit: "breaths/min", digits: 1)]),
-    Group(title: "Sleep", specs: [
+    Group(key: "activity", title: "Activity & Energy", specs: [
+        Spec(field: "median_daily_steps_30d", label: "Median daily steps", unit: "steps", digits: 0),
+        Spec(field: "active_minutes_per_day_30d", label: "Exercise (intensity) minutes / day", unit: "min", digits: 0),
+        Spec(field: "workout_minutes_per_day_30d", label: "Workout minutes", unit: "min per workout day", digits: 0),
+        Spec(field: "activity_trend_30d", label: "Activity trend", unit: "", digits: 0),
+        Spec(field: "distance_km_per_day_30d", label: "Distance", unit: "km/day", digits: 2),
+        Spec(field: "flights_climbed_per_day_30d", label: "Flights climbed", unit: "per day", digits: 0),
+        Spec(field: "active_energy_per_day_30d", label: "Active energy", unit: "kcal/day", digits: 0),
+        Spec(field: "basal_energy_per_day_30d", label: "Basal energy", unit: "kcal/day", digits: 0),
+        Spec(field: "sedentary_hours_per_day_30d", label: "Sedentary time", unit: "hrs/day", digits: 1)]),
+    Group(key: "sleep", title: "Sleep", specs: [
         Spec(field: "sleep_duration_hours_avg_30d", label: "Avg sleep duration", unit: "hrs", digits: 1),
         Spec(field: "deep_sleep_hours_avg_30d", label: "Avg deep sleep", unit: "hrs", digits: 1),
         Spec(field: "light_sleep_hours_avg_30d", label: "Avg light sleep", unit: "hrs", digits: 1),
         Spec(field: "rem_sleep_hours_avg_30d", label: "Avg REM sleep", unit: "hrs", digits: 1),
         Spec(field: "awake_hours_avg_30d", label: "Avg time awake at night", unit: "hrs", digits: 1),
-        Spec(field: "sleep_latency_min_avg_30d", label: "Avg time to fall asleep", unit: "min", digits: 0),
         Spec(field: "time_in_bed_hours_avg_30d", label: "Avg time in bed", unit: "hrs", digits: 1)]),
-    Group(title: "Fitness", specs: [
-        Spec(field: "vo2_max_avg_30d", label: "VO\u{2082} max", unit: "mL/kg/min", digits: 1),
-        Spec(field: "distance_km_per_day_30d", label: "Distance", unit: "km/day", digits: 2),
-        Spec(field: "flights_climbed_per_day_30d", label: "Flights climbed", unit: "per day", digits: 0)]),
-    Group(title: "Body", specs: [
+    Group(key: "body", title: "Body", specs: [
         Spec(field: "body_mass_avg_30d", label: "Body mass", unit: "kg", digits: 1),
-        Spec(field: "body_height_cm_avg_30d", label: "Height", unit: "cm", digits: 1),
         Spec(field: "body_bmi_avg_30d", label: "Body mass index", unit: "kg/m\u{00B2}", digits: 1),
         Spec(field: "body_fat_pct_avg_30d", label: "Body fat", unit: "%", digits: 1),
         Spec(field: "body_water_pct_avg_30d", label: "Body water", unit: "%", digits: 1),
         Spec(field: "muscle_mass_kg_avg_30d", label: "Muscle mass", unit: "kg", digits: 1),
         Spec(field: "bone_mass_kg_avg_30d", label: "Bone mass", unit: "kg", digits: 1)]),
-    Group(title: "Energy", specs: [
-        Spec(field: "active_energy_per_day_30d", label: "Active energy", unit: "kcal/day", digits: 0),
-        Spec(field: "basal_energy_per_day_30d", label: "Basal energy", unit: "kcal/day", digits: 0),
-        Spec(field: "sedentary_hours_per_day_30d", label: "Sedentary time", unit: "hrs/day", digits: 1)]),
-    Group(title: "Activity", specs: [
-        Spec(field: "median_daily_steps_30d", label: "Median daily steps", unit: "steps", digits: 0),
-        Spec(field: "active_minutes_per_day_30d", label: "Exercise (intensity) minutes / day", unit: "min", digits: 0),
-        Spec(field: "activity_minutes_per_day_30d", label: "Activity time, medium + high", unit: "min/day", digits: 0),
-        Spec(field: "workout_minutes_per_day_30d", label: "Workout minutes", unit: "min per workout day", digits: 0),
-        Spec(field: "activity_trend_30d", label: "Activity trend", unit: "", digits: 0)]),
-    Group(title: "Gait & mobility", specs: [
+    Group(key: "cardiovascular", title: "Heart & Breathing", specs: [
+        Spec(field: "resting_heart_rate_avg_30d", label: "Resting heart rate", unit: "bpm", digits: 0),
+        Spec(field: "heart_rate_max_avg_30d", label: "Avg daily max heart rate", unit: "bpm", digits: 1),
+        Spec(field: "heart_rate_min_avg_30d", label: "Avg daily min heart rate", unit: "bpm", digits: 1),
+        Spec(field: "heart_rate_mean_avg_30d", label: "Avg daily heart rate", unit: "bpm", digits: 1),
+        Spec(field: "systolic_bp_avg_30d", label: "Avg systolic BP", unit: "mmHg", digits: 1),
+        Spec(field: "diastolic_bp_avg_30d", label: "Avg diastolic BP", unit: "mmHg", digits: 1),
+        Spec(field: "hrv_rmssd_avg_30d", label: "HRV RMSSD", unit: "ms", digits: 1),
+        Spec(field: "hrv_sdnn_avg_30d", label: "HRV SDNN", unit: "ms", digits: 1),
+        Spec(field: "oxygen_saturation_min_30d", label: "Min SpO\u{2082}", unit: "%", digits: 1),
+        Spec(field: "oxygen_saturation_avg_30d", label: "Avg SpO\u{2082}", unit: "%", digits: 1),
+        Spec(field: "respiratory_rate_avg_30d", label: "Respiratory rate", unit: "breaths/min", digits: 1),
+        Spec(field: "vo2_max_avg_30d", label: "VO\u{2082} max", unit: "mL/kg/min", digits: 1)]),
+    Group(key: "gait-mobility", title: "Gait & Mobility", specs: [
         Spec(field: "walking_speed_avg_30d", label: "Walking speed", unit: "km/hr", digits: 2),
         Spec(field: "walking_step_length_avg_30d", label: "Step length", unit: "cm", digits: 1),
         Spec(field: "walking_double_support_pct_avg_30d", label: "Double support", unit: "%", digits: 1),
@@ -71,6 +65,7 @@ struct PromopMetricsView: View {
     @State private var error: String?
     @State private var loading = false
     @State private var picked: Picked?
+    @State private var notes: [String: SectionNote] = [:]
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
@@ -84,10 +79,14 @@ struct PromopMetricsView: View {
                     if let summary {
                         header(summary)
                         let byField = Dictionary(uniqueKeysWithValues: summary.metrics.map { ($0.field, $0) })
-                        ForEach(groups, id: \.title) { group in
+                        ForEach(groups.filter { group in
+                            // Gait & Mobility is shown only when the patient has something in it.
+                            group.title != "Gait & Mobility" || group.specs.contains { byField[$0.field]?.value != nil }
+                        }, id: \.title) { group in
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("\(group.title) (30-day)").font(.headline)
                                     .accessibilityAddTraits(.isHeader)
+                                if let note = notes[group.key] { NoteCard(note: note) }
                                 LazyVGrid(columns: columns, spacing: 10) {
                                     ForEach(group.specs, id: \.field) { spec in
                                         Button { picked = Picked(spec: spec, metric: byField[spec.field]) } label: {
@@ -103,6 +102,8 @@ struct PromopMetricsView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Wearables")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .principal) { PhrameTitle() } }
             .refreshable { await load() }
             .task { await load() }
             .sheet(item: $picked) { MetricDetail(spec: $0.spec, metric: $0.metric) }
@@ -127,6 +128,8 @@ struct PromopMetricsView: View {
         loading = true; defer { loading = false }
         do { summary = try await PromopAPI.summary(host: model.host); error = nil }
         catch { self.error = error.localizedDescription }
+        // The notes are optional: the server leaves them out when off, and a failure just hides them.
+        if let base = AccountAPI.normalized(model.host) { notes = (try? await AccountAPI.sectionNotes(base: base)) ?? [:] }
     }
 }
 
@@ -250,6 +253,18 @@ private struct MetricDetail: View {
             d.day.map { Point(day: $0, value: d.value, series: spec.label, inWindow: d.inWindow) } }
     }
 
+    /// The code this measure is stored under, so a clinician or researcher can look it up.
+    private func codeRow(_ sc: StandardCode) -> some View {
+        HStack(spacing: 6) {
+            Text("Standard code").font(.footnote).foregroundColor(.secondary)
+            if let system = sc.system, let code = sc.code {
+                Text("\(system) \(code)").font(.footnote.monospaced()).textSelection(.enabled)
+            } else {
+                Text("None (no standard code exists for this measure)").font(.footnote).foregroundColor(.secondary)
+            }
+        }
+    }
+
     private var windowRange: ClosedRange<Date>? {
         guard let w = metric?.window, let a = SummaryDay.parser.date(from: w.start),
               let b = SummaryDay.parser.date(from: w.end), a <= b else { return nil }
@@ -267,6 +282,7 @@ private struct MetricDetail: View {
                         }
                     }
                     if let agg = metric?.aggregate { Text(agg).font(.footnote).foregroundColor(.secondary) }
+                    if let sc = metric?.standardCode { codeRow(sc) }
                     if points.isEmpty {
                         Text("No daily values yet.").foregroundColor(.secondary)
                     } else {
@@ -319,5 +335,22 @@ private struct MetricDetail: View {
         }
         .chartYScale(domain: .automatic(includesZero: false))
         .chartLegend(perDevice ? .visible : .hidden)
+    }
+}
+
+/// A note Claude wrote on the server about one section's 30-day values.
+private struct NoteCard: View {
+    let note: SectionNote
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("AI-written summary", systemImage: "sparkles").font(.caption.weight(.semibold)).foregroundColor(.secondary)
+            if !note.summary.isEmpty { Text(note.summary).font(.subheadline) }
+            ForEach(note.recommendations, id: \.self) { Text("\u{2022} \($0)").font(.footnote) }
+            Text("Written by an AI from your data. Not medical advice; check with your care team.")
+                .font(.caption2).foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
     }
 }

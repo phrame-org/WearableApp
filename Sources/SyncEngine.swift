@@ -295,8 +295,8 @@ final class SyncEngine: ObservableObject {
         // so on screen), a day from now.
         let due = (lastSent ?? Date()).addingTimeInterval(Self.staleAfter).timeIntervalSinceNow
         let content = UNMutableNotificationContent()
-        content.title = "Promop Sync"
-        content.body = "Nothing has been sent to Promop for a day. Unlock your phone and open Promop Sync to send your data."
+        content.title = "PHRAME"
+        content.body = "Nothing has been sent to Promop for a day. Unlock your phone and open PHRAME to send your data."
         content.sound = .default
         let request = UNNotificationRequest(
             identifier: Self.reminderId, content: content,

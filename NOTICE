@@ -1,0 +1,7 @@
+WearableApp (PHRAME)
+Copyright 2026 PHRAME
+
+This product includes software developed by third parties under their own
+licenses, including the Open Wearables iOS SDK (MIT License,
+https://github.com/the-momentum/open_wearables_ios_sdk) and the AndroidX,
+Jetpack Compose, OkHttp and kotlinx.coroutines libraries (Apache License 2.0).

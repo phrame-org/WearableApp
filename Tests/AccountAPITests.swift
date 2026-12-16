@@ -44,6 +44,23 @@ final class AccountAPITests: XCTestCase {
     }
     override func tearDown() { URLProtocol.unregisterClass(StubProtocol.self) }
 
+    // MARK: delete account
+
+    func testDeleteAccountSendsConfirmation() async throws {
+        StubProtocol.handler = { _ in (200, ["detail": "deleted"]) }
+        try await AccountAPI.deleteAccount(base: base)
+        let call = try XCTUnwrap(StubProtocol.seen.last)
+        XCTAssertEqual(call.method, "DELETE")
+        XCTAssertEqual(call.path, "/api/patient-info/me/")
+        XCTAssertEqual(call.body["confirm"] as? String, "DELETE")
+    }
+
+    func testDeleteAccountThrowsWhenServerRefuses() async {
+        StubProtocol.handler = { _ in (403, ["detail": "Only patients can delete their own account."]) }
+        do { try await AccountAPI.deleteAccount(base: base); XCTFail("should throw") }
+        catch { XCTAssertFalse(error.localizedDescription.isEmpty) }
+    }
+
     // MARK: server address
 
     func testDefaultServerIsProduction() {
@@ -179,5 +196,21 @@ final class AccountAPITests: XCTestCase {
     func testFailureMessages() {
         XCTAssertEqual(AccountAPI.failure(Data("{}".utf8), 429), "Too many tries. Wait a few minutes and try again.")
         XCTAssertEqual(AccountAPI.failure(Data("nope".utf8), 500), "Promop answered 500.")
+    }
+
+    func testSectionNotesDecodeAndAreEmptyWhenOff() async throws {
+        var available = true
+        StubProtocol.handler = { r in
+            if StubProtocol.path(r) == "/api/v1/user/" { return (200, ["user": ["own_patient_person_id": 42]]) }
+            let on: [String: Any] = ["available": true, "sections": ["sleep": ["summary": "Sleep is steady.", "recommendations": ["Go to bed earlier"]]]]
+            let off: [String: Any] = ["available": false]
+            return (200, available ? on : off)
+        }
+        let notes = try await AccountAPI.sectionNotes(base: base)
+        XCTAssertEqual(notes["sleep"], SectionNote(summary: "Sleep is steady.", recommendations: ["Go to bed earlier"]))
+        XCTAssertEqual(StubProtocol.seen.last?.path, "/api/v1/patient-records/42/wearable-summaries/")
+        available = false
+        let off = try await AccountAPI.sectionNotes(base: base)
+        XCTAssertTrue(off.isEmpty)
     }
 }

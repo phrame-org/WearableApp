@@ -29,7 +29,12 @@ import androidx.compose.foundation.layout.heightIn
 fun WearablesScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { if (vm.summary == null) vm.load() }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("PHRAME") }, actions = {
+        TopAppBar(title = {
+            Column {
+                Text("PHRAME")
+                Text("Wearable Analytics", style = MaterialTheme.typography.bodySmall)
+            }
+        }, actions = {
             TextButton({ vm.load() }) { Text("Refresh") }
             IconButton({ vm.settingsOpen = true }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
         })
@@ -51,6 +56,9 @@ fun WearablesScreen(vm: AppViewModel) {
             }
             items(SECTIONS) { section ->
                 val summary = vm.summary ?: return@items
+                // Gait & Mobility is shown only when the patient has something in it.
+                if (section.key == "gait-mobility" &&
+                    section.specs.none { summary.metrics[it.field]?.let { m -> m.number != null || m.text != null } == true }) return@items
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${section.title} (30-day)", style = MaterialTheme.typography.titleMedium)
                     section.key?.let { vm.notes[it] }?.let { NoteCard(it) }
