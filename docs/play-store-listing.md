@@ -86,8 +86,9 @@ Privacy and security: phrame.org/privacy-security
 
 ## Graphics (you supply)
 
-- **App icon**: 512x512 PNG (export from `scripts/phrame-mark.png` / the launcher icon).
-- **Feature graphic**: 1024x500 PNG or JPG.
+- **App icon**: `play-store/icon-512.png` (512x512).
+- **Feature graphic**: `play-store/feature-graphic.png` (1024x500). Both come from
+  `scripts/make_play_graphics.py`.
 - **Phone screenshots**: 2 to 8, 16:9 or 9:16, each side 320 to 3840 px. Take them from an Android
   emulator or phone: onboarding, Wearables tiles, Settings, Health Connect permission sheet.
   The `appstore-screenshots/` images are iPhone frames and will not do.
@@ -152,8 +153,8 @@ Android 14 permission-usage screen are already in the manifest.
 ## Release track
 
 Upload to **Internal testing** first and install from the Play link on a real phone with Health
-Connect to check permissions, sync and Garmin before promoting to Production. If the account is a
-new personal one, Production also needs a closed test with 12+ testers opted in for 14 days.
+Connect to check permissions, sync and Garmin before promoting to Production. This is an organisation account, so the 12-tester closed test for new personal accounts should not
+apply; confirm in Play Console.
 
 ## Open items before submitting
 
