@@ -216,8 +216,17 @@ struct SettingsView: View {
         NavigationView {
             Form {
                 Section(header: Text("Account")) {
-                    Text([model.accountEmail, base?.replacingOccurrences(of: "https://", with: "")]
-                        .compactMap { $0 }.joined(separator: " · ")).font(.footnote)
+                    if let email = model.accountEmail {
+                        Text(email)
+                    } else if model.connected {
+                        // Connected with a code from the web: it syncs, but no account is signed in here.
+                        Text("Connected with a code, not an account").foregroundColor(.secondary)
+                    } else {
+                        Text("Not signed in").foregroundColor(.secondary)
+                    }
+                    if let host = base?.replacingOccurrences(of: "https://", with: "") {
+                        Text("Server: \(host)").font(.footnote).foregroundColor(.secondary)
+                    }
                 }
                 if base != nil, model.accountEmail != nil {
                     ForEach(WearableService.allCases) { s in card(s) }
@@ -227,8 +236,15 @@ struct SettingsView: View {
                         if let deleteError { Text(deleteError).font(.footnote).foregroundColor(.red) }
                     }
                 } else {
-                    Section(footer: Text("Sign in with an account on the Sync tab to connect Garmin, Oura or WHOOP.")) {
-                        Text("Not signed in").foregroundColor(.secondary)
+                    if model.connected {
+                        Section(footer: Text("This phone sends its Health data with a code made on the web Wearables tab, which is why it syncs. To connect Garmin, Oura or WHOOP here, or to delete your account from the app, sign in with an account.")) {
+                            Button("Sign in with an account") { model.restartOnboarding() }
+                        }
+                    } else {
+                        Section {
+                            Text("Sign in with an account on the Sync tab to connect Garmin, Oura or WHOOP.")
+                                .font(.footnote).foregroundColor(.secondary)
+                        }
                     }
                 }
             }
