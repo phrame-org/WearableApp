@@ -25,8 +25,27 @@ android {
             keyPassword = "android"
         }
     }
+    // Release signing: the upload key lives outside the repo. Put these four lines in
+    // ~/.gradle/gradle.properties (see docs/play-store-listing.md). Without them the release build
+    // is simply left unsigned, so CI and contributors can still build it.
+    val uploadStore = providers.gradleProperty("PHRAME_UPLOAD_STORE_FILE").orNull
+    if (uploadStore != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(uploadStore)
+                storePassword = providers.gradleProperty("PHRAME_UPLOAD_STORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("PHRAME_UPLOAD_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("PHRAME_UPLOAD_KEY_PASSWORD").get()
+            }
+        }
+    }
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (uploadStore != null) signingConfig = signingConfigs.getByName("release")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

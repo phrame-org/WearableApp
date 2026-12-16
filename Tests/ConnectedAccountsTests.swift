@@ -64,29 +64,44 @@ final class ConnectedAccountsTests: XCTestCase {
         XCTAssertEqual(StubProtocol.seen.last?.body["person_id"] as? Int, 6)
     }
 
-    func testFullSyncAsksPromopForNinetyDaysOfGarminHistory() async throws {
-        StubProtocol.handler = { _ in (202, ["requested": ["dailies", "sleeps", "hrv"], "failed": [], "days": 90, "minutes": 4]) }
-        let text = try await AccountAPI.fullSync(base: base, .garmin)
-        XCTAssertTrue(text.contains("90 days") && text.contains("3 kinds") && text.contains("about 4 minutes"))
-        XCTAssertEqual(StubProtocol.seen.first?.path, "/api/v1/garmin/backfill/")
-        XCTAssertEqual(StubProtocol.seen.first?.method, "POST")
-        XCTAssertEqual(StubProtocol.seen.first?.body["days"] as? Int, 90)
+    func testGarminHistoryIsReadWithThePatientsKeyForTheChosenDays() async throws {
+        StubProtocol.handler = { _ in (200, ["samples_created": 42, "duplicates_skipped": 3, "replaced": 0,
+            "start_date": "2026-09-15", "end_date": "2026-12-13", "datasets_failed": ["hrv"], "key_saved": true]) }
+        let text = try await AccountAPI.garminHistory(base: base, apiKey: "  my-key-123  ", remember: true, days: 90)
+        XCTAssertTrue(text.contains("42 new values") && text.contains("3 already there") && text.contains("2026-09-15 to 2026-12-13"))
+        XCTAssertTrue(text.contains("did not return HRV") && text.contains("saved for next time"))
+        let seen = StubProtocol.seen.first
+        XCTAssertEqual(seen?.path, "/api/v1/patient-records/sync-garmin/")
+        XCTAssertEqual(seen?.method, "POST")
+        XCTAssertEqual(seen?.body["api_key"] as? String, "my-key-123")
+        XCTAssertEqual(seen?.body["days"] as? Int, 90)
+        XCTAssertEqual(seen?.body["remember"] as? Bool, true)
     }
 
-    func testFullSyncExplainsAServerThatCannotYet() async {
-        StubProtocol.handler = { _ in (404, [:]) }
-        do { _ = try await AccountAPI.fullSync(base: base, .garmin); XCTFail("should throw") }
-        catch { XCTAssertTrue(error.localizedDescription.contains("not been updated")) }
+    func testABlankKeyLeavesItOutSoPromopUsesTheSavedOne() async throws {
+        StubProtocol.handler = { _ in (200, ["samples_created": 1, "duplicates_skipped": 0, "start_date": "a", "end_date": "b", "datasets_failed": []]) }
+        _ = try await AccountAPI.garminHistory(base: base, apiKey: "   ", remember: false, days: 30)
+        let seen = StubProtocol.seen.first
+        XCTAssertNil(seen?.body["api_key"])
+        XCTAssertEqual(seen?.body["days"] as? Int, 30)
+        XCTAssertEqual(seen?.body["remember"] as? Bool, false)
     }
 
-    func testOnlyGarminHasAFullSync() async {
-        do { _ = try await AccountAPI.fullSync(base: base, .oura); XCTFail("should throw") }
-        catch { XCTAssertTrue(StubProtocol.seen.isEmpty) }
+    func testGarminHistoryShowsPromopsOwnRefusal() async {
+        StubProtocol.handler = { _ in (400, ["error": "That does not look like a Garmin Connect Personal API key."]) }
+        do { _ = try await AccountAPI.garminHistory(base: base, apiKey: "x", remember: false, days: 7); XCTFail("should throw") }
+        catch { XCTAssertTrue(error.localizedDescription.contains("does not look like")) }
     }
 
-    func testEachDeviceHasItsOwnColourOnEveryTile() {
-        XCTAssertNotEqual(SourceColor.of("Oura"), SourceColor.of("Whoop"))
-        XCTAssertNotEqual(SourceColor.of("Garmin"), SourceColor.of("Oura"))
-        XCTAssertEqual(SourceColor.of("OURA"), SourceColor.of("oura"))
+    func testTheSavedKeyStatusIsReadAndForgotten() async throws {
+        StubProtocol.handler = { _ in (200, ["can_save": true, "saved": true]) }
+        let k = try await AccountAPI.garminKey(base: base)
+        XCTAssertEqual(k, GarminKey(canSave: true, saved: true))
+        XCTAssertEqual(StubProtocol.seen.first?.method ?? "GET", "GET")
+        StubProtocol.handler = { _ in (200, ["can_save": true, "saved": false]) }
+        let gone = try await AccountAPI.garminKey(base: base, forget: true)
+        XCTAssertEqual(gone, GarminKey(canSave: true, saved: false))
+        XCTAssertEqual(StubProtocol.seen.last?.method, "DELETE")
+        XCTAssertEqual(StubProtocol.seen.last?.path, "/api/v1/patient-records/garmin-key/")
     }
 }

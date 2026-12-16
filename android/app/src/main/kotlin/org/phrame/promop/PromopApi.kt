@@ -62,13 +62,15 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
 
     private suspend fun send(
         base: String, path: String, method: String = "GET", body: JSONObject? = null, bearer: String? = null,
+        readSeconds: Long? = null,
     ): Reply = withContext(Dispatchers.IO) {
         val b = Request.Builder().url(base + path).header("Accept", "application/json")
         if (bearer != null) b.header("Authorization", "Bearer $bearer")
         if (body != null) b.method(method.ifEmpty { "POST" }, body.toString().toRequestBody("application/json".toMediaType()))
         else b.method(method, null)
         try {
-            http.newCall(b.build()).execute().use { Reply(it.code, it.body?.string().orEmpty()) }
+            val client = if (readSeconds == null) http else http.newBuilder().readTimeout(readSeconds, TimeUnit.SECONDS).build()
+            client.newCall(b.build()).execute().use { Reply(it.code, it.body?.string().orEmpty()) }
         } catch (e: java.io.IOException) {
             throw ApiException("Could not reach ${base.toHttpUrlOrNull()?.host ?: base}: ${e.message}")
         }
@@ -150,6 +152,19 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         store.clearAccount()
     }
 
+    /**
+     * Permanently deletes the signed-in patient's account and all its data on the server (Google Play
+     * and App Store account-deletion rules). The phone forgets the account only if the server agreed.
+     */
+    suspend fun deleteAccount(base: String) {
+        val r = send(base, "/api/patient-info/me/", "DELETE", JSONObject().put("confirm", "DELETE"))
+        if (r.code !in 200..299) {
+            throw ApiException(if (r.code == 401 || r.code == 403) "Sign in again, then delete your account."
+            else failure(r.body, r.code), r.code)
+        }
+        store.clearAccount()
+    }
+
     // Data
 
     /** The 30-day aggregates, refreshing the token once if it has expired. */
@@ -211,20 +226,39 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         }
     }
 
-    /**
-     * Garmin pushes only new data once connected, so history has to be asked for: Promop asks Garmin
-     * to push up to 90 days to its webhook. Returns a sentence for the screen.
-     */
-    suspend fun fullSync(base: String, s: Service, days: Int = 90): String {
-        if (s != Service.GARMIN) throw ApiException("${s.label} reads its history when you tap Sync now.")
-        val r = send(base, "/api/v1/garmin/backfill/", "POST", JSONObject().put("days", days))
-        if (r.code != 202) throw ApiException(
-            if (r.code == 404) "Promop has not been updated to send Garmin history yet." else failure(r.body, r.code), r.code)
+    /** Whether Promop can keep, and does keep, this account's Garmin Connect Personal API key. Never the key. */
+    suspend fun garminKey(base: String, forget: Boolean = false): GarminKey {
+        val r = send(base, "/api/v1/patient-records/garmin-key/", if (forget) "DELETE" else "GET")
+        if (r.code != 200) throw ApiException(failure(r.body, r.code), r.code)
         val j = r.json()
-        val n = j?.optJSONArray("requested")?.length() ?: 0
-        val minutes = j?.optInt("minutes", 0) ?: 0
-        val wait = if (minutes > 0) "about $minutes minutes" else "several minutes"
-        return "Asked Garmin for the last $days days ($n kinds of data). Garmin limits how fast it can send, so it takes $wait: tap Refresh on the main page after a while."
+        return GarminKey(canSave = j?.optBoolean("can_save") == true, saved = j?.optBoolean("saved") == true)
+    }
+
+    /**
+     * Garmin pushes only new days by itself, so the past is read the way Promop's website does: with
+     * the patient's own Garmin Connect Personal API key, for 1 to 90 days. With no [apiKey] the one
+     * Promop saved is used. Promop reads Garmin while this waits, so it can take a minute or two.
+     * Returns a sentence for the screen.
+     */
+    suspend fun garminHistory(base: String, apiKey: String?, remember: Boolean, days: Int): String {
+        val body = JSONObject().put("days", days).put("remember", remember)
+        if (!apiKey.isNullOrBlank()) body.put("api_key", apiKey.trim())
+        val r = send(base, "/api/v1/patient-records/sync-garmin/", "POST", body, readSeconds = 300)
+        if (r.code != 200) throw ApiException(failure(r.body, r.code), r.code)
+        val j = r.json()
+        val created = j?.optInt("samples_created", 0) ?: 0
+        val same = j?.optInt("duplicates_skipped", 0) ?: 0
+        val from = j?.optString("start_date").orEmpty(); val to = j?.optString("end_date").orEmpty()
+        val failed = j?.optJSONArray("datasets_failed")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+        val labels = mapOf("hrv" to "HRV", "sleep" to "sleep", "vo2_max" to "VO2 max")
+        return buildString {
+            append("Read ${if (from.isNotEmpty()) "$from to $to" else "$days days"} from Garmin Connect: ")
+            append("$created new value${if (created == 1) "" else "s"}")
+            if (same > 0) append(" ($same already there)")
+            append(".")
+            if (failed.isNotEmpty()) append(" Garmin did not return ${failed.joinToString(", ") { labels[it] ?: it }}.")
+            if (j?.optBoolean("key_saved") == true) append(" Your key is saved for next time.")
+        }
     }
 
     /** The session cookies the consent page needs, to be handed to the web view. */

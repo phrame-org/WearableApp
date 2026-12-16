@@ -3,6 +3,7 @@ package org.phrame.promop
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -71,30 +72,38 @@ class ConnectedTest {
         assertTrue(r.body.readUtf8().contains("\"person_id\":6"))
     }
 
-    @Test fun fullSyncAsksPromopForNinetyDaysOfGarminHistory() = runTest {
-        reply(202, """{"requested":["dailies","sleeps","hrv"],"failed":[],"days":90,"minutes":4}""")
-        val text = api.fullSync(base, Service.GARMIN)
-        assertTrue(text.contains("90 days") && text.contains("3 kinds") && text.contains("about 4 minutes"))
+    @Test fun garminHistoryIsReadWithThePatientsKeyForTheChosenDays() = runTest {
+        reply(200, """{"samples_created":42,"duplicates_skipped":3,"replaced":0,"start_date":"2026-09-15","end_date":"2026-12-13","datasets_failed":["hrv"],"key_saved":true}""")
+        val text = api.garminHistory(base, "  my-key-123  ", remember = true, days = 90)
+        assertTrue(text.contains("42 new values") && text.contains("3 already there") && text.contains("2026-09-15 to 2026-12-13"))
+        assertTrue(text.contains("did not return HRV") && text.contains("saved for next time"))
         val r = server.takeRequest()
-        assertEquals("POST", r.method); assertEquals("/api/v1/garmin/backfill/", r.path)
-        assertTrue(r.body.readUtf8().contains("\"days\":90"))
+        assertEquals("POST", r.method); assertEquals("/api/v1/patient-records/sync-garmin/", r.path)
+        val body = JSONObject(r.body.readUtf8())
+        assertEquals("my-key-123", body.getString("api_key"))
+        assertEquals(90, body.getInt("days")); assertTrue(body.getBoolean("remember"))
     }
 
-    @Test fun fullSyncExplainsAServerThatCannotYet() = runTest {
-        reply(404, "")
-        val e = runCatching { api.fullSync(base, Service.GARMIN) }.exceptionOrNull()
-        assertTrue(e!!.message!!.contains("not been updated"))
+    @Test fun aBlankKeyLeavesItOutSoPromopUsesTheSavedOne() = runTest {
+        reply(200, """{"samples_created":1,"duplicates_skipped":0,"start_date":"a","end_date":"b","datasets_failed":[]}""")
+        api.garminHistory(base, "   ", remember = false, days = 30)
+        val body = JSONObject(server.takeRequest().body.readUtf8())
+        assertFalse(body.has("api_key")); assertEquals(30, body.getInt("days")); assertFalse(body.getBoolean("remember"))
     }
 
-    @Test fun fullSyncShowsPromopsOwnRefusal() = runTest {
-        reply(502, """{"error":"Garmin did not accept the request. It may already be sending this history; try again later."}""")
-        val e = runCatching { api.fullSync(base, Service.GARMIN) }.exceptionOrNull()
-        assertTrue(e!!.message!!.contains("already be sending"))
+    @Test fun garminHistoryShowsPromopsOwnRefusal() = runTest {
+        reply(400, """{"error":"That does not look like a Garmin Connect Personal API key."}""")
+        val e = runCatching { api.garminHistory(base, "x", false, 7) }.exceptionOrNull()
+        assertTrue(e is ApiException && e.message!!.contains("does not look like"))
     }
 
-    @Test fun onlyGarminHasAFullSync() = runTest {
-        val e = runCatching { api.fullSync(base, Service.OURA) }.exceptionOrNull()
-        assertTrue(e is ApiException)
-        assertEquals(0, server.requestCount)
+    @Test fun theSavedKeyStatusIsReadAndForgotten() = runTest {
+        reply(200, """{"can_save":true,"saved":true,"saved_at":"x","last_used_at":null}""")
+        assertEquals(GarminKey(canSave = true, saved = true), api.garminKey(base))
+        assertEquals("GET", server.takeRequest().method)
+        reply(200, """{"can_save":true,"saved":false}""")
+        assertEquals(GarminKey(canSave = true, saved = false), api.garminKey(base, forget = true))
+        val r = server.takeRequest()
+        assertEquals("DELETE", r.method); assertEquals("/api/v1/patient-records/garmin-key/", r.path)
     }
 }

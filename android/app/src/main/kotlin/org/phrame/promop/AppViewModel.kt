@@ -92,11 +92,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun fullSync(s: Service) {
+    /** The Garmin history dialog: null while closed, else what Promop says about a saved key (null until it answers). */
+    var historyDialog by mutableStateOf<GarminKey?>(null); private set
+    var historyOpen by mutableStateOf(false); private set
+
+    fun openGarminHistory() {
+        val base = baseUrl ?: return
+        historyOpen = true; historyDialog = null
+        viewModelScope.launch {
+            historyDialog = try { api.garminKey(base) } catch (e: ApiException) { GarminKey() }
+        }
+    }
+
+    fun closeGarminHistory() { historyOpen = false }
+
+    fun forgetGarminKey() {
         val base = baseUrl ?: return
         viewModelScope.launch {
-            busy(s, true)
-            try { say(s, api.fullSync(base, s)) }
+            historyDialog = try { api.garminKey(base, forget = true) } catch (e: ApiException) { historyDialog }
+        }
+    }
+
+    /** Read [days] of Garmin history through the patient's own key (blank: the one Promop saved). */
+    fun syncGarminHistory(apiKey: String, remember: Boolean, days: Int) {
+        val base = baseUrl ?: return
+        historyOpen = false
+        val s = Service.GARMIN
+        viewModelScope.launch {
+            busy(s, true); say(s, "Reading $days days from Garmin Connect. This can take a minute or two.")
+            try { say(s, api.garminHistory(base, apiKey, remember, days)); refreshServices(); load() }
             catch (e: ApiException) { say(s, e.message) } finally { busy(s, false) }
         }
     }
@@ -216,6 +240,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun needHealthPermission() { health = HealthState.NEEDS_PERMISSION }
     fun healthPermissionDenied() { health = HealthState.FAILED; healthMessage = "Permission was not granted, so nothing was read." }
+
+    /** Deletes the account on the server first; only when that works does this phone sign out. */
+    fun deleteAccount() {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            working = true; error = ""
+            try {
+                api.deleteAccount(base)
+                HealthSyncWorker.cancel(getApplication())
+                summary = null; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
+                email = ""
+            } catch (e: ApiException) { error = e.message.orEmpty() } finally { working = false }
+        }
+    }
 
     fun signOut() {
         val base = baseUrl ?: return

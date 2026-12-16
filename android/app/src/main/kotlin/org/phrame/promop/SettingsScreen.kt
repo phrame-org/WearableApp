@@ -12,7 +12,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
@@ -27,6 +31,7 @@ fun SettingsScreen(vm: AppViewModel) {
     BackHandler { vm.settingsOpen = false }
     LaunchedEffect(Unit) { vm.refreshServices() }
     var confirm by remember { mutableStateOf<Service?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Settings") }, navigationIcon = {
             TextButton({ vm.settingsOpen = false }) { Text("Back") }
@@ -55,8 +60,8 @@ fun SettingsScreen(vm: AppViewModel) {
                                     style = MaterialTheme.typography.bodySmall)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (s.hasSync) Button(enabled = !busy, onClick = { vm.syncService(s) }) { Text("Sync now") }
-                                    // Garmin sends only new days by itself; this asks it for the past 90.
-                                    if (!s.hasSync) Button(enabled = !busy, onClick = { vm.fullSync(s) }) { Text("Full sync") }
+                                    // Garmin sends only new days by itself; past days are read with the patient's own key.
+                                    if (!s.hasSync) Button(enabled = !busy, onClick = { vm.openGarminHistory() }) { Text("Full sync") }
                                     OutlinedButton(enabled = !busy, onClick = { confirm = s }) { Text("Disconnect") }
                                 }
                             }
@@ -71,7 +76,25 @@ fun SettingsScreen(vm: AppViewModel) {
             item {
                 TextButton({ vm.settingsOpen = false; vm.signOut() }) { Text("Sign out") }
             }
+            item {
+                Text("Permanently deletes your PHRAME account and the health data stored with it. This cannot be undone.",
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton(enabled = !vm.working, onClick = { confirmDelete = true }) {
+                    Text("Delete account", color = MaterialTheme.colorScheme.error)
+                }
+                if (vm.error.isNotEmpty()) Text(vm.error, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error)
+            }
         }
+    }
+    if (vm.historyOpen) GarminHistoryDialog(vm)
+    if (confirmDelete) {
+        AlertDialog(onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete your account?") },
+            text = { Text("Your account and all its health data will be deleted. This cannot be undone.") },
+            confirmButton = { TextButton({ confirmDelete = false; vm.deleteAccount() }) {
+                Text("Delete account", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } })
     }
     confirm?.let { s ->
         AlertDialog(onDismissRequest = { confirm = null },
@@ -178,3 +201,47 @@ fun HealthConnectCard(vm: AppViewModel) {
     }
 }
 
+/** Past Garmin days: read through the patient's own Garmin Connect Personal API key, as Promop's website does. */
+@Composable
+private fun GarminHistoryDialog(vm: AppViewModel) {
+    val key = vm.historyDialog
+    var apiKey by remember { mutableStateOf("") }
+    var remember by remember { mutableStateOf(false) }
+    var days by remember { mutableStateOf(90) }
+    AlertDialog(
+        onDismissRequest = { vm.closeGarminHistory() },
+        title = { Text("Full Garmin sync") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Garmin sends only new readings by itself. To bring in past days, Promop reads them from " +
+                    "Garmin Connect with your own Personal API key, the same key Promop's website asks for.",
+                    style = MaterialTheme.typography.bodySmall)
+                if (key?.saved == true) {
+                    Text("A key is saved on Promop (encrypted). Leave the box empty to use it.", style = MaterialTheme.typography.bodySmall)
+                    TextButton({ vm.forgetGarminKey() }) { Text("Forget the saved key") }
+                }
+                OutlinedTextField(
+                    value = apiKey, onValueChange = { apiKey = it }, singleLine = true,
+                    label = { Text("Garmin Connect Personal API key") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
+                    modifier = Modifier.fillMaxWidth())
+                if (key?.canSave == true && apiKey.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Switch(checked = remember, onCheckedChange = { remember = it })
+                        Text("Remember this key on Promop (stored encrypted)", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(7, 30, 90).forEach { d ->
+                        FilterChip(selected = days == d, onClick = { days = d }, label = { Text("$d days") })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = apiKey.isNotBlank() || key?.saved == true,
+                onClick = { vm.syncGarminHistory(apiKey, remember && apiKey.isNotBlank(), days) }) { Text("Sync") }
+        },
+        dismissButton = { TextButton({ vm.closeGarminHistory() }) { Text("Cancel") } })
+}

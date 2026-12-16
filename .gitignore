@@ -4,3 +4,10 @@ xcuserdata/
 build/
 Info.plist
 PromopSync.entitlements
+
+# Android release signing material
+*.jks
+*.keystore
+!android/app/debug.keystore
+keystore.properties
+.kotlin/
