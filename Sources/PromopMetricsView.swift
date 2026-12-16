@@ -129,7 +129,9 @@ struct PromopMetricsView: View {
         do { summary = try await PromopAPI.summary(host: model.host); error = nil }
         catch { self.error = error.localizedDescription }
         // The notes are optional: the server leaves them out when off, and a failure just hides them.
-        if let base = AccountAPI.normalized(model.host) { notes = (try? await AccountAPI.sectionNotes(base: base)) ?? [:] }
+        // The phone's own token reads them; a server that cannot answer that way is asked with the web session.
+        if let fresh = await PromopAPI.sectionNotes(host: model.host) { notes = fresh }
+        else if let base = AccountAPI.normalized(model.host) { notes = (try? await AccountAPI.sectionNotes(base: base)) ?? [:] }
     }
 }
 

@@ -198,6 +198,16 @@ final class AccountAPITests: XCTestCase {
         XCTAssertEqual(AccountAPI.failure(Data("nope".utf8), 500), "Promop answered 500.")
     }
 
+    func testParseNotesReadsThePhoneTokenAnswerAndIsEmptyWhenOff() throws {
+        let on = try JSONSerialization.data(withJSONObject: ["available": true,
+            "sections": ["sleep": ["summary": "Sleep is steady.", "recommendations": ["Go to bed earlier"]]]])
+        XCTAssertEqual(AccountAPI.parseNotes(on)["sleep"],
+                       SectionNote(summary: "Sleep is steady.", recommendations: ["Go to bed earlier"]))
+        let off = try JSONSerialization.data(withJSONObject: ["available": false, "sections": [String: Any]()])
+        XCTAssertTrue(AccountAPI.parseNotes(off).isEmpty)
+        XCTAssertTrue(AccountAPI.parseNotes(Data("nope".utf8)).isEmpty)
+    }
+
     func testSectionNotesDecodeAndAreEmptyWhenOff() async throws {
         var available = true
         StubProtocol.handler = { r in

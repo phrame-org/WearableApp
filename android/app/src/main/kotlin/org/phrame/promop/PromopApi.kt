@@ -291,9 +291,21 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
 
     /** The note for each Wearables section, written by Claude on the server; empty when off. */
     suspend fun notes(base: String, personId: Int): Map<String, Note> {
+        // The phone's own token first: it refreshes by itself, so the notes do not stop when the web
+        // session lapses. A server that cannot answer that way is asked with the session, as before.
+        val uid = store.userId
+        if (uid != null && store.accessToken != null) {
+            val path = "/api/v1/sdk/users/$uid/wearable-summaries/"
+            var t = send(base, path, bearer = store.accessToken)
+            if (t.code == 401 && refresh(base)) t = send(base, path, bearer = store.accessToken)
+            if (t.code == 200) return parseNotes(t.json())
+        }
         val r = send(base, "/api/v1/patient-records/$personId/wearable-summaries/")
-        val j = r.json()
-        if (r.code != 200 || j == null || !j.optBoolean("available")) return emptyMap()
+        return if (r.code == 200) parseNotes(r.json()) else emptyMap()
+    }
+
+    private fun parseNotes(j: JSONObject?): Map<String, Note> {
+        if (j == null || !j.optBoolean("available")) return emptyMap()
         val sections = j.optJSONObject("sections") ?: return emptyMap()
         return sections.keys().asSequence().associateWith { k ->
             val s = sections.getJSONObject(k)

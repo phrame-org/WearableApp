@@ -139,7 +139,14 @@ enum AccountAPI {
               let id = (user["own_patient_person_id"] as? NSNumber) ?? (user["person_id"] as? NSNumber)
         else { return [:] }
         let (data, code) = try await send(base, "/api/v1/patient-records/\(id)/wearable-summaries/", method: "GET")
-        guard code == 200, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard code == 200 else { return [:] }
+        return parseNotes(data)
+    }
+
+    /// The notes in a `wearable-summaries` answer, whichever credential asked for it; empty when the
+    /// server says they are not available.
+    static func parseNotes(_ data: Data) -> [String: SectionNote] {
+        guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               j["available"] as? Bool == true, let sections = j["sections"] as? [String: Any] else { return [:] }
         return sections.reduce(into: [:]) { out, pair in
             guard let s = pair.value as? [String: Any] else { return }

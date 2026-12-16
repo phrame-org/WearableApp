@@ -233,6 +233,25 @@ class PromopApiTest {
         assertTrue(api.notes(base, 42).isEmpty())
     }
 
+    @Test fun notesAreReadWithThePhonesOwnTokenWhenTheServerCanAnswerThatWay() = runTest {
+        store.userId = "u-1"; store.accessToken = "tok"
+        reply(200, """{"available":true,"sections":{"sleep":{"summary":"Good.","recommendations":["Sleep in"]}}}""")
+        assertEquals(listOf("Sleep in"), api.notes(base, 42)["sleep"]!!.recommendations)
+        val req = server.takeRequest()
+        assertEquals("/api/v1/sdk/users/u-1/wearable-summaries/", req.path)
+        assertEquals("Bearer tok", req.getHeader("Authorization"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun notesFallBackToTheWebSessionOnAServerWithoutTheTokenRoute() = runTest {
+        store.userId = "u-1"; store.accessToken = "tok"
+        reply(404, "")
+        reply(200, """{"available":true,"sections":{"sleep":{"summary":"Good.","recommendations":["Sleep in"]}}}""")
+        assertEquals(listOf("Sleep in"), api.notes(base, 42)["sleep"]!!.recommendations)
+        assertEquals("/api/v1/sdk/users/u-1/wearable-summaries/", server.takeRequest().path)
+        assertEquals("/api/v1/patient-records/42/wearable-summaries/", server.takeRequest().path)
+    }
+
     @Test fun everyNoteSectionHasTiles() {
         val keys = SECTIONS.mapNotNull { it.key }.toSet()
         assertTrue(keys.containsAll(listOf("activity", "sleep", "body", "cardiovascular")))

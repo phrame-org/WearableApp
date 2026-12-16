@@ -96,24 +96,7 @@ enum PromopAPIError: LocalizedError {
 /// here, with the same route, and hand the new token back to the SDK.
 enum PromopAPI {
     static func summary(host: String) async throws -> Summary {
-        let sdk = OpenWearablesHealthSDK.shared
-        let base = host.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let creds = sdk.getStoredCredentials()
-        guard let userId = creds["userId"] as? String, !userId.isEmpty,
-              var token = creds["accessToken"] as? String,
-              let url = URL(string: "\(base)/api/v1/sdk/users/\(userId)/wearable-summary/") else {
-            throw PromopAPIError.notSignedIn
-        }
-        var (data, code) = try await get(url, token)
-        if code == 401, let refresh = creds["refreshToken"] as? String {
-            token = try await refreshed(base: base, refresh: refresh, sdk: sdk)
-            (data, code) = try await get(url, token)
-        }
-        // A 5xx (Cloudflare's 520 in front of Promop is usually a blip) is tried once more.
-        if (500...599).contains(code) {
-            try await Task.sleep(nanoseconds: 1_500_000_000)
-            (data, code) = try await get(url, token)
-        }
+        let (data, code) = try await authorizedGet(host: host, path: "wearable-summary/")
         switch code {
         case 200: break
         case 401: throw PromopAPIError.notSignedIn
@@ -123,6 +106,37 @@ enum PromopAPI {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(Summary.self, from: data)
+    }
+
+    /// The note Claude wrote for each Wearables section, read with the phone's own token, which the
+    /// SDK keeps fresh, so the notes do not stop when a web session lapses. Nil when this server
+    /// cannot answer that way (an older deployment) or it failed: ask with the web session instead.
+    static func sectionNotes(host: String) async -> [String: SectionNote]? {
+        guard let (data, code) = try? await authorizedGet(host: host, path: "wearable-summaries/"), code == 200 else { return nil }
+        return AccountAPI.parseNotes(data)
+    }
+
+    /// `GET {host}/api/v1/sdk/users/<user>/<path>` with the phone's token, refreshed once on a 401
+    /// and retried once on a 5xx (Cloudflare's 520 in front of Promop is usually a blip).
+    private static func authorizedGet(host: String, path: String) async throws -> (Data, Int) {
+        let sdk = OpenWearablesHealthSDK.shared
+        let base = host.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let creds = sdk.getStoredCredentials()
+        guard let userId = creds["userId"] as? String, !userId.isEmpty,
+              var token = creds["accessToken"] as? String,
+              let url = URL(string: "\(base)/api/v1/sdk/users/\(userId)/\(path)") else {
+            throw PromopAPIError.notSignedIn
+        }
+        var (data, code) = try await get(url, token)
+        if code == 401, let refresh = creds["refreshToken"] as? String {
+            token = try await refreshed(base: base, refresh: refresh, sdk: sdk)
+            (data, code) = try await get(url, token)
+        }
+        if (500...599).contains(code) {
+            try await Task.sleep(nanoseconds: 1_500_000_000)
+            (data, code) = try await get(url, token)
+        }
+        return (data, code)
     }
 
     private static func get(_ url: URL, _ token: String) async throws -> (Data, Int) {

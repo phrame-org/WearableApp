@@ -15,6 +15,7 @@ and `android/app/src/test/.../PromopApiTest.kt` hold each app to it.
 | Refresh | `POST token/refresh` | none | `{refresh_token}` -> `{access_token}` |
 | Summary | `GET sdk/users/<user_id>/wearable-summary/` | phone token | 30-day aggregates and daily values; 401 -> refresh once; 403 = record off |
 | Recommendations | `GET patient-records/<person_id>/wearable-summaries/` | session | `{available, sections: {activity, sleep, body, cardiovascular: {summary, recommendations[]}}}` |
+| Recommendations, phone token | `GET sdk/users/<user_id>/wearable-summaries/` | phone token | Same answer as the row above, for the phone's own record, so it does not lapse with a web session. Apps ask this first and fall back to the session route on a server without it (404) |
 | Sign out | `POST auth/logout/` | session | |
 | Delete account | `DELETE /api/patient-info/me/` (legacy prefix, no `v1`) | session | `{confirm: "DELETE"}` -> 200. Permanently deletes the account and its data. 403 = not a patient account |
 | Health Connect sync (Android) | `POST sdk/users/<user_id>/sync` | phone token | `{provider: "health_connect", data: {records, sleep, workouts}}` -> 202. Records carry Health Connect ids so re-sending is harmless. Sent on a button tap (30 days) and every ~6 hours by a background worker (3 days) |
