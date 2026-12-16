@@ -6,8 +6,10 @@ import java.time.LocalDate
 data class Day(val date: LocalDate, val value: Double, val inWindow: Boolean)
 /** One device's share of a metric, sent when two or more devices feed it. */
 data class Source(val key: String, val label: String, val number: Double?, val days: List<Day>)
+/** The standard code a measure is stored under; both parts are null when none exists. */
+data class StandardCode(val system: String?, val code: String?)
 data class Metric(val field: String, val number: Double?, val text: String?, val days: List<Day>,
-                  val sources: List<Source> = emptyList())
+                  val sources: List<Source> = emptyList(), val standardCode: StandardCode? = null)
 data class Summary(val lastSyncAt: String?, val coverage: Double?, val metrics: Map<String, Metric>) {
     companion object {
         private fun parseDays(days: org.json.JSONArray?): List<Day> =
@@ -36,6 +38,9 @@ data class Summary(val lastSyncAt: String?, val coverage: Double?, val metrics: 
                     v as? String,
                     parseDays(m.optJSONArray("days")),
                     parseSources(m.optJSONArray("sources")),
+                    m.optJSONObject("standard_code")?.let { sc ->
+                        StandardCode(sc.optString("system").ifEmpty { null }, sc.optString("code").ifEmpty { null })
+                    },
                 )
             }
             Summary(j.optString("last_sync_at").ifEmpty { null },
