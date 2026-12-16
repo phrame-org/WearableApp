@@ -140,6 +140,27 @@ class PromopApiTest {
         assertTrue(e!!.message!!.contains("Too many"))
     }
 
+    // delete account
+
+    @Test fun deleteAccountSendsConfirmAndForgetsThePhone() = runTest {
+        store.email = "a@b.org"; store.userId = "u1"; store.onboarded = true
+        reply(200, "{}")
+        api.deleteAccount(base)
+        val req = server.takeRequest()
+        assertEquals("DELETE", req.method)
+        assertEquals("/api/patient-info/me/", req.path)
+        assertEquals("DELETE", JSONObject(req.body.readUtf8()).getString("confirm"))
+        assertEquals(null, store.email); assertEquals(null, store.userId); assertEquals(false, store.onboarded)
+    }
+
+    @Test fun deleteAccountRefusedKeepsTheAccountOnThePhone() = runTest {
+        store.email = "a@b.org"
+        reply(403, "{}")
+        val e = runCatching { api.deleteAccount(base) }.exceptionOrNull()
+        assertTrue(e!!.message!!.contains("Sign in again"))
+        assertEquals("a@b.org", store.email)
+    }
+
     // connecting this phone
 
     @Test fun makeCodeSendsTimeZone() = runTest {

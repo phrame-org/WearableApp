@@ -31,6 +31,7 @@ fun SettingsScreen(vm: AppViewModel) {
     BackHandler { vm.settingsOpen = false }
     LaunchedEffect(Unit) { vm.refreshServices() }
     var confirm by remember { mutableStateOf<Service?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Settings") }, navigationIcon = {
             TextButton({ vm.settingsOpen = false }) { Text("Back") }
@@ -75,9 +76,26 @@ fun SettingsScreen(vm: AppViewModel) {
             item {
                 TextButton({ vm.settingsOpen = false; vm.signOut() }) { Text("Sign out") }
             }
+            item {
+                Text("Permanently deletes your PHRAME account and the health data stored with it. This cannot be undone.",
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton(enabled = !vm.working, onClick = { confirmDelete = true }) {
+                    Text("Delete account", color = MaterialTheme.colorScheme.error)
+                }
+                if (vm.error.isNotEmpty()) Text(vm.error, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error)
+            }
         }
     }
     if (vm.historyOpen) GarminHistoryDialog(vm)
+    if (confirmDelete) {
+        AlertDialog(onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete your account?") },
+            text = { Text("Your account and all its health data will be deleted. This cannot be undone.") },
+            confirmButton = { TextButton({ confirmDelete = false; vm.deleteAccount() }) {
+                Text("Delete account", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } })
+    }
     confirm?.let { s ->
         AlertDialog(onDismissRequest = { confirm = null },
             title = { Text("Disconnect ${s.label}?") },
