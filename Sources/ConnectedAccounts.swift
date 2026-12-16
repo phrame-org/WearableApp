@@ -208,6 +208,7 @@ struct SettingsView: View {
     @StateObject private var accounts = ConnectedAccountsModel()
     @State private var confirm: WearableService?
     @State private var confirmDelete = false
+    @State private var confirmSignOut = false
     @State private var deleteError: String?
 
     private var base: String? { AccountAPI.normalized(model.host) }
@@ -226,6 +227,9 @@ struct SettingsView: View {
                     }
                     if let host = base?.replacingOccurrences(of: "https://", with: "") {
                         Text("Server: \(host)").font(.footnote).foregroundColor(.secondary)
+                    }
+                    if model.accountEmail != nil || model.connected {
+                        Button("Sign out", role: .destructive) { confirmSignOut = true }.disabled(model.busy)
                     }
                 }
                 if base != nil, model.accountEmail != nil {
@@ -249,6 +253,11 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .confirmationDialog("Sign out? This phone stops sending Health data until you sign in again. Data already sent stays in your record.",
+                                isPresented: $confirmSignOut, titleVisibility: .visible) {
+                Button("Sign out", role: .destructive) { model.disconnect() }
+                Button("Cancel", role: .cancel) {}
+            }
             .confirmationDialog("Delete your account and all its data? This cannot be undone.",
                                 isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete account", role: .destructive) {
