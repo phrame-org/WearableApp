@@ -25,6 +25,22 @@ class HealthSyncTest {
 
     private val t0 = Instant.parse("2026-12-10T08:00:00Z")
 
+    @Test fun bodyNamesTheAppThatWroteEachReadingAndOmitsItWhenUnknown() {
+        val b = HealthPayload.bodies(
+            listOf(HcRecord("STEP_COUNT", "s1", t0, t0.plusSeconds(60), 5.0, "count", null, "com.ouraring.oura"),
+                HcRecord("STEP_COUNT", "s2", t0, t0.plusSeconds(60), 5.0, "count")),
+            listOf(HcSleep("z1", "deep", t0, t0.plusSeconds(3600), null, "com.garmin.android.apps.connectmobile")),
+            listOf(HcWorkout("w1", t0, t0.plusSeconds(1800), null, "com.ouraring.oura")),
+        )
+        val recs = b[0].getJSONObject("data").getJSONArray("records")
+        assertEquals("com.ouraring.oura", recs.getJSONObject(0).getJSONObject("source").getString("appId"))
+        assertFalse(recs.getJSONObject(1).has("source"))
+        assertEquals("com.garmin.android.apps.connectmobile",
+            b[1].getJSONObject("data").getJSONArray("sleep").getJSONObject(0).getJSONObject("source").getString("appId"))
+        assertEquals("com.ouraring.oura",
+            b[2].getJSONObject("data").getJSONArray("workouts").getJSONObject(0).getJSONObject("source").getString("appId"))
+    }
+
     @Test fun bodyUsesTheNamesAndUnitsPromopReads() {
         val b = HealthPayload.bodies(
             listOf(HcRecord("STEP_COUNT", "s1", t0, t0.plusSeconds(60), 120.0, "count", ZoneOffset.ofHours(-8))),

@@ -51,25 +51,25 @@ class HealthConnect(private val context: Context) {
                 token = r.pageToken?.takeIf { it.isNotEmpty() }
             } while (token != null)
         }
-        each(StepsRecord::class) { rec += HcRecord("STEP_COUNT", it.metadata.id, it.startTime, it.endTime, it.count.toDouble(), "count", it.startZoneOffset) }
-        each(RestingHeartRateRecord::class) { rec += HcRecord("RESTING_HEART_RATE", it.metadata.id, it.time, null, it.beatsPerMinute.toDouble(), "bpm", it.zoneOffset) }
-        each(HeartRateVariabilityRmssdRecord::class) { rec += HcRecord("HEART_RATE_VARIABILITY", it.metadata.id, it.time, null, it.heartRateVariabilityMillis, "ms", it.zoneOffset) }
-        each(OxygenSaturationRecord::class) { rec += HcRecord("OXYGEN_SATURATION", it.metadata.id, it.time, null, it.percentage.value, "%", it.zoneOffset) }
-        each(RespiratoryRateRecord::class) { rec += HcRecord("RESPIRATORY_RATE", it.metadata.id, it.time, null, it.rate, "breaths/min", it.zoneOffset) }
-        each(Vo2MaxRecord::class) { rec += HcRecord("VO2_MAX", it.metadata.id, it.time, null, it.vo2MillilitersPerMinuteKilogram, "mL/min/kg", it.zoneOffset) }
-        each(FloorsClimbedRecord::class) { rec += HcRecord("FLOORS_CLIMBED", it.metadata.id, it.startTime, it.endTime, it.floors, "count", it.startZoneOffset) }
-        each(ActiveCaloriesBurnedRecord::class) { rec += HcRecord("ACTIVE_CALORIES_BURNED", it.metadata.id, it.startTime, it.endTime, it.energy.inKilocalories, "kcal", it.startZoneOffset) }
-        each(WeightRecord::class) { rec += HcRecord("WEIGHT", it.metadata.id, it.time, null, it.weight.inKilograms, "kg", it.zoneOffset) }
+        each(StepsRecord::class) { rec += HcRecord("STEP_COUNT", it.metadata.id, it.startTime, it.endTime, it.count.toDouble(), "count", it.startZoneOffset, it.metadata.dataOrigin.packageName) }
+        each(RestingHeartRateRecord::class) { rec += HcRecord("RESTING_HEART_RATE", it.metadata.id, it.time, null, it.beatsPerMinute.toDouble(), "bpm", it.zoneOffset, it.metadata.dataOrigin.packageName) }
+        each(HeartRateVariabilityRmssdRecord::class) { rec += HcRecord("HEART_RATE_VARIABILITY", it.metadata.id, it.time, null, it.heartRateVariabilityMillis, "ms", it.zoneOffset, it.metadata.dataOrigin.packageName) }
+        each(OxygenSaturationRecord::class) { rec += HcRecord("OXYGEN_SATURATION", it.metadata.id, it.time, null, it.percentage.value, "%", it.zoneOffset, it.metadata.dataOrigin.packageName) }
+        each(RespiratoryRateRecord::class) { rec += HcRecord("RESPIRATORY_RATE", it.metadata.id, it.time, null, it.rate, "breaths/min", it.zoneOffset, it.metadata.dataOrigin.packageName) }
+        each(Vo2MaxRecord::class) { rec += HcRecord("VO2_MAX", it.metadata.id, it.time, null, it.vo2MillilitersPerMinuteKilogram, "mL/min/kg", it.zoneOffset, it.metadata.dataOrigin.packageName) }
+        each(FloorsClimbedRecord::class) { rec += HcRecord("FLOORS_CLIMBED", it.metadata.id, it.startTime, it.endTime, it.floors, "count", it.startZoneOffset, it.metadata.dataOrigin.packageName) }
+        each(ActiveCaloriesBurnedRecord::class) { rec += HcRecord("ACTIVE_CALORIES_BURNED", it.metadata.id, it.startTime, it.endTime, it.energy.inKilocalories, "kcal", it.startZoneOffset, it.metadata.dataOrigin.packageName) }
+        each(WeightRecord::class) { rec += HcRecord("WEIGHT", it.metadata.id, it.time, null, it.weight.inKilograms, "kg", it.zoneOffset, it.metadata.dataOrigin.packageName) }
 
         val sleep = mutableListOf<HcSleep>()
         each(SleepSessionRecord::class) { s ->
-            if (s.stages.isEmpty()) sleep += HcSleep(s.metadata.id, "sleeping", s.startTime, s.endTime, s.startZoneOffset)
+            if (s.stages.isEmpty()) sleep += HcSleep(s.metadata.id, "sleeping", s.startTime, s.endTime, s.startZoneOffset, s.metadata.dataOrigin.packageName)
             else s.stages.forEachIndexed { i, st ->
-                sleep += HcSleep("${s.metadata.id}#$i", HealthPayload.stageName(st.stage), st.startTime, st.endTime, s.startZoneOffset)
+                sleep += HcSleep("${s.metadata.id}#$i", HealthPayload.stageName(st.stage), st.startTime, st.endTime, s.startZoneOffset, s.metadata.dataOrigin.packageName)
             }
         }
         val workouts = mutableListOf<HcWorkout>()
-        each(ExerciseSessionRecord::class) { workouts += HcWorkout(it.metadata.id, it.startTime, it.endTime, it.startZoneOffset) }
+        each(ExerciseSessionRecord::class) { workouts += HcWorkout(it.metadata.id, it.startTime, it.endTime, it.startZoneOffset, it.metadata.dataOrigin.packageName) }
         return Result(rec, sleep, workouts)
     }
 
