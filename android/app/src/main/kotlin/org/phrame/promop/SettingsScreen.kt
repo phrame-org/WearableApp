@@ -32,6 +32,7 @@ fun SettingsScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.refreshServices() }
     var confirm by remember { mutableStateOf<Service?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmSignOut by remember { mutableStateOf(false) }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Settings") }, navigationIcon = {
             TextButton({ vm.settingsOpen = false }) { Text("Back") }
@@ -74,7 +75,7 @@ fun SettingsScreen(vm: AppViewModel) {
             }
             item { HealthConnectCard(vm) }
             item {
-                TextButton({ vm.settingsOpen = false; vm.signOut() }) { Text("Sign out") }
+                TextButton({ confirmSignOut = true }) { Text("Sign out") }
             }
             item {
                 Text("Permanently deletes your PHRAME account and the health data stored with it. This cannot be undone.",
@@ -88,6 +89,13 @@ fun SettingsScreen(vm: AppViewModel) {
         }
     }
     if (vm.historyOpen) GarminHistoryDialog(vm)
+    if (confirmSignOut) {
+        AlertDialog(onDismissRequest = { confirmSignOut = false },
+            title = { Text("Sign out?") },
+            text = { Text("This phone stops sending data until you sign in again. Data already sent stays in your record.") },
+            confirmButton = { TextButton({ confirmSignOut = false; vm.settingsOpen = false; vm.signOut() }) { Text("Sign out") } },
+            dismissButton = { TextButton({ confirmSignOut = false }) { Text("Cancel") } })
+    }
     if (confirmDelete) {
         AlertDialog(onDismissRequest = { confirmDelete = false },
             title = { Text("Delete your account?") },
