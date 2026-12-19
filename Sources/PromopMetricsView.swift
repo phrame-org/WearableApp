@@ -7,7 +7,7 @@ private struct Group { let key: String; let title: String; let specs: [Spec] }
 
 private let groups: [Group] = [
     Group(key: "activity", title: "Activity & Energy", specs: [
-        Spec(field: "median_daily_steps_30d", label: "Median daily steps", unit: "steps", digits: 0),
+        Spec(field: "median_daily_steps_30d", label: "Daily steps", unit: "steps", digits: 0),
         Spec(field: "workout_minutes_per_day_30d", label: "Workout minutes", unit: "min per workout day", digits: 0),
         Spec(field: "activity_trend_30d", label: "Activity trend", unit: "", digits: 0),
         Spec(field: "distance_km_per_day_30d", label: "Distance", unit: "km/day", digits: 2),

@@ -143,7 +143,7 @@ final class WearableMetrics: ObservableObject {
                 t("sedentary", "Sedentary time", "hrs/day", nil, note: na),
             ]),
             MetricGroup(id: "activity", title: "Activity", tiles: [
-                t("steps", "Median daily steps", "steps", Self.median(steps), 0),
+                t("steps", "Daily steps", "steps", Self.median(steps), 0),
                 t("active_min", "Exercise (intensity) minutes / day", "min", Self.mean(exercise), 0),
                 t("workout", "Workout minutes", "min per workout day", workout, 0),
                 MetricTile(id: "trend", label: "Activity trend", unit: "",

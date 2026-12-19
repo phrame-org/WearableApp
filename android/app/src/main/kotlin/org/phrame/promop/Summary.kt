@@ -66,7 +66,7 @@ class Section(val key: String?, val title: String, val specs: List<Spec>)
 /** The tiles, grouped as on the web Wearables tab. `key` ties a group to Promop's written note. */
 val SECTIONS = listOf(
     Section("activity", "Activity & Energy", listOf(
-        Spec("median_daily_steps_30d", "Median daily steps", "steps", 0),
+        Spec("median_daily_steps_30d", "Daily steps", "steps", 0),
         Spec("workout_minutes_per_day_30d", "Workout minutes", "min per workout day", 0),
         Spec("activity_trend_30d", "Activity trend", "", 0),
         Spec("distance_km_per_day_30d", "Distance", "km/day", 2),
