@@ -8,7 +8,6 @@ private struct Group { let key: String; let title: String; let specs: [Spec] }
 private let groups: [Group] = [
     Group(key: "activity", title: "Activity & Energy", specs: [
         Spec(field: "median_daily_steps_30d", label: "Median daily steps", unit: "steps", digits: 0),
-        Spec(field: "active_minutes_per_day_30d", label: "Exercise (intensity) minutes / day", unit: "min", digits: 0),
         Spec(field: "workout_minutes_per_day_30d", label: "Workout minutes", unit: "min per workout day", digits: 0),
         Spec(field: "activity_trend_30d", label: "Activity trend", unit: "", digits: 0),
         Spec(field: "distance_km_per_day_30d", label: "Distance", unit: "km/day", digits: 2),
@@ -50,6 +49,9 @@ private let groups: [Group] = [
         Spec(field: "walking_hr_avg_30d", label: "Walking heart rate", unit: "bpm", digits: 0)]),
 ]
 
+/// Tiles shown only when there is a figure for them (the rest always show, empty or not).
+private let hiddenWhenEmpty: Set<String> = ["hrv_sdnn_avg_30d"]
+
 /// What a tile or sheet is opened on: one aggregate with its display details.
 private struct Picked: Identifiable {
     let spec: Spec
@@ -89,7 +91,7 @@ struct PromopMetricsView: View {
                                     .accessibilityAddTraits(.isHeader)
                                 if let note = notes[group.key] { NoteCard(note: note) }
                                 LazyVGrid(columns: columns, spacing: 10) {
-                                    ForEach(group.specs, id: \.field) { spec in
+                                    ForEach(group.specs.filter { !hiddenWhenEmpty.contains($0.field) || byField[$0.field]?.value != nil }, id: \.field) { spec in
                                         Button { picked = Picked(spec: spec, metric: byField[spec.field]) } label: {
                                             PromopTile(spec: spec, metric: byField[spec.field])
                                         }.buttonStyle(.plain)

@@ -77,7 +77,7 @@ fun WearablesScreen(vm: AppViewModel) {
                         Text("${section.title} (30-day)", style = MaterialTheme.typography.titleMedium)
                         section.key?.let { vm.notes[it] }?.let { NoteCard(it) }
                         // A plain grid inside a list: two columns, built row by row.
-                        section.specs.chunked(2).forEach { row ->
+                        section.shownSpecs(summary.metrics).chunked(2).forEach { row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 row.forEach { spec -> Tile(spec, summary.metrics[spec.field], Modifier.weight(1f)) { picked = spec } }
                                 if (row.size == 1) Spacer(Modifier.weight(1f))
