@@ -40,4 +40,15 @@ class LatestDayTest {
         assertNull(m.getValue("g").standardCode)
         assertNull(m.getValue("g").aggregate)
     }
+
+    @Test fun hrvSdnnIsLeftOutWithoutDataAndWorkoutMinutesFollowSteps() {
+        val heart = SECTIONS.first { it.key == "cardiovascular" }
+        assertEquals(false, heart.shownSpecs(emptyMap()).any { it.field == "hrv_sdnn_avg_30d" })
+        assertEquals(true, heart.shownSpecs(mapOf("hrv_sdnn_avg_30d" to Metric("hrv_sdnn_avg_30d", 41.0, null, emptyList())))
+            .any { it.field == "hrv_sdnn_avg_30d" })
+        assertEquals(true, heart.shownSpecs(emptyMap()).any { it.field == "hrv_rmssd_avg_30d" })
+        val activity = SECTIONS.first { it.key == "activity" }.specs.map { it.field }
+        assertEquals(listOf("median_daily_steps_30d", "workout_minutes_per_day_30d"), activity.take(2))
+        assertEquals(false, "active_minutes_per_day_30d" in activity)
+    }
 }

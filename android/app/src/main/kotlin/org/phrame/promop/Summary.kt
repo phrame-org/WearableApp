@@ -53,13 +53,20 @@ data class Summary(val lastSyncAt: String?, val coverage: Double?, val metrics: 
 }
 
 class Spec(val field: String, val label: String, val unit: String, val digits: Int)
+/** Tiles shown only when there is a figure for them (the rest always show, empty or not). */
+val HIDDEN_WHEN_EMPTY = setOf("hrv_sdnn_avg_30d")
+
+/** [section]'s tiles for [metrics]: those with no data and listed in [HIDDEN_WHEN_EMPTY] are left out. */
+fun Section.shownSpecs(metrics: Map<String, Metric>): List<Spec> = specs.filter {
+    it.field !in HIDDEN_WHEN_EMPTY || metrics[it.field]?.let { m -> m.number != null || m.text != null } == true
+}
+
 class Section(val key: String?, val title: String, val specs: List<Spec>)
 
 /** The tiles, grouped as on the web Wearables tab. `key` ties a group to Promop's written note. */
 val SECTIONS = listOf(
     Section("activity", "Activity & Energy", listOf(
-        Spec("median_daily_steps_30d", "Median daily steps", "steps", 0),
-        Spec("active_minutes_per_day_30d", "Exercise minutes / day", "min", 0),
+        Spec("median_daily_steps_30d", "Daily steps", "steps", 0),
         Spec("workout_minutes_per_day_30d", "Workout minutes", "min per workout day", 0),
         Spec("activity_trend_30d", "Activity trend", "", 0),
         Spec("distance_km_per_day_30d", "Distance", "km/day", 2),
