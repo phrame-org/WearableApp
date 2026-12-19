@@ -54,7 +54,7 @@ data class Summary(val lastSyncAt: String?, val coverage: Double?, val metrics: 
 
 class Spec(val field: String, val label: String, val unit: String, val digits: Int)
 /** Tiles shown only when there is a figure for them (the rest always show, empty or not). */
-val HIDDEN_WHEN_EMPTY = setOf("hrv_sdnn_avg_30d")
+val HIDDEN_WHEN_EMPTY = setOf("hrv_sdnn_avg_30d", "total_energy_per_day_30d", "sleep_efficiency_pct_avg_30d")
 
 /** [section]'s tiles for [metrics]: those with no data and listed in [HIDDEN_WHEN_EMPTY] are left out. */
 fun Section.shownSpecs(metrics: Map<String, Metric>): List<Spec> = specs.filter {
@@ -72,6 +72,7 @@ val SECTIONS = listOf(
         Spec("flights_climbed_per_day_30d", "Flights climbed", "per day", 0),
         Spec("active_energy_per_day_30d", "Active energy", "kcal/day", 0),
         Spec("basal_energy_per_day_30d", "Basal energy", "kcal/day", 0),
+        Spec("total_energy_per_day_30d", "Total energy", "kcal/day", 0),
         Spec("sedentary_hours_per_day_30d", "Sedentary time", "hrs/day", 1))),
     Section("sleep", "Sleep", listOf(
         Spec("sleep_duration_hours_avg_30d", "Avg sleep duration", "hrs", 1),
@@ -79,7 +80,8 @@ val SECTIONS = listOf(
         Spec("light_sleep_hours_avg_30d", "Avg light sleep", "hrs", 1),
         Spec("rem_sleep_hours_avg_30d", "Avg REM sleep", "hrs", 1),
         Spec("awake_hours_avg_30d", "Avg time awake at night", "hrs", 1),
-        Spec("time_in_bed_hours_avg_30d", "Avg time in bed", "hrs", 1))),
+        Spec("time_in_bed_hours_avg_30d", "Avg time in bed", "hrs", 1),
+        Spec("sleep_efficiency_pct_avg_30d", "Avg sleep efficiency", "%", 1))),
     Section("body", "Body", listOf(
         Spec("body_mass_avg_30d", "Body mass", "kg", 1),
         Spec("body_bmi_avg_30d", "Body mass index", "kg/m²", 1),

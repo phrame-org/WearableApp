@@ -41,6 +41,16 @@ class LatestDayTest {
         assertNull(m.getValue("g").aggregate)
     }
 
+    @Test fun totalEnergyAndSleepEfficiencyShowOnlyWithData() {
+        val sleep = SECTIONS.first { it.key == "sleep" }
+        val activity = SECTIONS.first { it.key == "activity" }
+        assertEquals(false, sleep.shownSpecs(emptyMap()).any { it.field == "sleep_efficiency_pct_avg_30d" })
+        assertEquals(false, activity.shownSpecs(emptyMap()).any { it.field == "total_energy_per_day_30d" })
+        val efficiency = Metric("sleep_efficiency_pct_avg_30d", 91.0, null, emptyList())
+        assertEquals(true, sleep.shownSpecs(mapOf("sleep_efficiency_pct_avg_30d" to efficiency))
+            .any { it.field == "sleep_efficiency_pct_avg_30d" })
+    }
+
     @Test fun hrvSdnnIsLeftOutWithoutDataAndWorkoutMinutesFollowSteps() {
         val heart = SECTIONS.first { it.key == "cardiovascular" }
         assertEquals(false, heart.shownSpecs(emptyMap()).any { it.field == "hrv_sdnn_avg_30d" })

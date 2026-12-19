@@ -13,6 +13,7 @@ private let groups: [Group] = [
         Spec(field: "flights_climbed_per_day_30d", label: "Flights climbed", unit: "per day", digits: 0),
         Spec(field: "active_energy_per_day_30d", label: "Active energy", unit: "kcal/day", digits: 0),
         Spec(field: "basal_energy_per_day_30d", label: "Basal energy", unit: "kcal/day", digits: 0),
+        Spec(field: "total_energy_per_day_30d", label: "Total energy", unit: "kcal/day", digits: 0),
         Spec(field: "sedentary_hours_per_day_30d", label: "Sedentary time", unit: "hrs/day", digits: 1)]),
     Group(key: "sleep", title: "Sleep", specs: [
         Spec(field: "sleep_duration_hours_avg_30d", label: "Avg sleep duration", unit: "hrs", digits: 1),
@@ -20,7 +21,8 @@ private let groups: [Group] = [
         Spec(field: "light_sleep_hours_avg_30d", label: "Avg light sleep", unit: "hrs", digits: 1),
         Spec(field: "rem_sleep_hours_avg_30d", label: "Avg REM sleep", unit: "hrs", digits: 1),
         Spec(field: "awake_hours_avg_30d", label: "Avg time awake at night", unit: "hrs", digits: 1),
-        Spec(field: "time_in_bed_hours_avg_30d", label: "Avg time in bed", unit: "hrs", digits: 1)]),
+        Spec(field: "time_in_bed_hours_avg_30d", label: "Avg time in bed", unit: "hrs", digits: 1),
+        Spec(field: "sleep_efficiency_pct_avg_30d", label: "Avg sleep efficiency", unit: "%", digits: 1)]),
     Group(key: "body", title: "Body", specs: [
         Spec(field: "body_mass_avg_30d", label: "Body mass", unit: "kg", digits: 1),
         Spec(field: "body_bmi_avg_30d", label: "Body mass index", unit: "kg/m\u{00B2}", digits: 1),
@@ -49,7 +51,7 @@ private let groups: [Group] = [
 ]
 
 /// Tiles shown only when there is a figure for them (the rest always show, empty or not).
-private let hiddenWhenEmpty: Set<String> = ["hrv_sdnn_avg_30d"]
+private let hiddenWhenEmpty: Set<String> = ["hrv_sdnn_avg_30d", "total_energy_per_day_30d", "sleep_efficiency_pct_avg_30d"]
 
 /// What a tile or sheet is opened on: one aggregate with its display details.
 private struct Picked: Identifiable {
