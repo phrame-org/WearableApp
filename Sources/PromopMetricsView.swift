@@ -66,10 +66,14 @@ struct PromopMetricsView: View {
     @State private var loading = false
     @State private var picked: Picked?
     @State private var notes: [String: SectionNote] = [:]
+    @State private var selectedKey = "activity"
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
         NavigationView {
+            VStack(spacing: 0) {
+            // One tab per section, as on the web and on Android.
+            if summary != nil { SectionTabs(titles: shownGroups.map { ($0.key, $0.title) }, selected: $selectedKey) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if let error { Text(error).font(.footnote).foregroundColor(.red) }
@@ -79,10 +83,7 @@ struct PromopMetricsView: View {
                     if let summary {
                         header(summary)
                         let byField = Dictionary(uniqueKeysWithValues: summary.metrics.map { ($0.field, $0) })
-                        ForEach(groups.filter { group in
-                            // Gait & Mobility is shown only when the patient has something in it.
-                            group.title != "Gait & Mobility" || group.specs.contains { byField[$0.field]?.value != nil }
-                        }, id: \.title) { group in
+                        ForEach(shownGroups.filter { $0.key == currentKey }, id: \.title) { group in
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("\(group.title) (30-day)").font(.headline)
                                     .accessibilityAddTraits(.isHeader)
@@ -100,6 +101,7 @@ struct PromopMetricsView: View {
                 }
                 .padding()
             }
+            }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Wearables")
             .navigationBarTitleDisplayMode(.inline)
@@ -109,6 +111,19 @@ struct PromopMetricsView: View {
             .sheet(item: $picked) { MetricDetail(spec: $0.spec, metric: $0.metric) }
         }
         .navigationViewStyle(.stack)
+    }
+
+    /// Gait & Mobility is shown only when the patient has something in it.
+    private var shownGroups: [Group] {
+        let byField = Dictionary(uniqueKeysWithValues: (summary?.metrics ?? []).map { ($0.field, $0) })
+        return groups.filter { group in
+            group.title != "Gait & Mobility" || group.specs.contains { byField[$0.field]?.value != nil }
+        }
+    }
+
+    /// The chosen tab, or the first one when it is not shown (Gait & Mobility emptied).
+    private var currentKey: String {
+        shownGroups.contains { $0.key == selectedKey } ? selectedKey : (shownGroups.first?.key ?? selectedKey)
     }
 
     private func header(_ s: Summary) -> some View {
@@ -354,5 +369,34 @@ private struct NoteCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+
+/// A scrolling row of section names with an underline under the chosen one.
+private struct SectionTabs: View {
+    let titles: [(key: String, title: String)]
+    @Binding var selected: String
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                ForEach(titles, id: \.key) { item in
+                    let on = item.key == selected
+                    Button { selected = item.key } label: {
+                        VStack(spacing: 6) {
+                            Text(item.title).font(.subheadline.weight(on ? .semibold : .regular))
+                                .foregroundColor(on ? .accentColor : .secondary).lineLimit(1)
+                            Rectangle().fill(on ? Color.accentColor : Color.clear).frame(height: 2)
+                        }
+                        .padding(.horizontal, 14).padding(.top, 10)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                }
+            }
+        }
+        .background(Color(.systemBackground))
+        .overlay(Divider(), alignment: .bottom)
     }
 }

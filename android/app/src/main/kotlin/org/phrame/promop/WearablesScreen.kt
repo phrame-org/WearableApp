@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
@@ -39,34 +40,47 @@ fun WearablesScreen(vm: AppViewModel) {
             IconButton({ vm.settingsOpen = true }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
         })
     }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            item {
-                vm.accountEmail?.let { Text("Signed in as $it", style = MaterialTheme.typography.bodySmall) }
-                if (vm.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-                if (vm.loadError.isNotEmpty()) Text(vm.loadError, color = MaterialTheme.colorScheme.error)
-                vm.summary?.let { s ->
-                    s.lastSyncAt?.let { Text("Last sync $it", style = MaterialTheme.typography.bodySmall) }
-                    s.coverage?.let { Text("Coverage ${(it * 100).toInt()}% of the last 30 days", style = MaterialTheme.typography.bodySmall) }
-                    if (s.metrics.values.none { it.number != null || it.text != null }) {
-                        Text("No data yet. Connect a wearable on Promop's Wearables tab; values appear here after its first sync.",
-                            Modifier.padding(top = 8.dp))
-                    }
+        // One tab per section, as on the web; Gait & Mobility only when the patient has something in it.
+        val sections = SECTIONS.filter { section ->
+            section.key != "gait-mobility" || vm.summary?.let { s ->
+                section.specs.any { s.metrics[it.field]?.let { m -> m.number != null || m.text != null } == true }
+            } == true
+        }
+        var selected by rememberSaveable { mutableStateOf(0) }
+        val tab = selected.coerceIn(0, sections.lastIndex)
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
+                sections.forEachIndexed { i, section ->
+                    Tab(selected = i == tab, onClick = { selected = i }, text = { Text(section.title, maxLines = 1) })
                 }
             }
-            items(SECTIONS) { section ->
-                val summary = vm.summary ?: return@items
-                // Gait & Mobility is shown only when the patient has something in it.
-                if (section.key == "gait-mobility" &&
-                    section.specs.none { summary.metrics[it.field]?.let { m -> m.number != null || m.text != null } == true }) return@items
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${section.title} (30-day)", style = MaterialTheme.typography.titleMedium)
-                    section.key?.let { vm.notes[it] }?.let { NoteCard(it) }
-                    // A plain grid inside a list: two columns, built row by row.
-                    section.specs.chunked(2).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            row.forEach { spec -> Tile(spec, summary.metrics[spec.field], Modifier.weight(1f)) }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                item {
+                    vm.accountEmail?.let { Text("Signed in as $it", style = MaterialTheme.typography.bodySmall) }
+                    if (vm.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                    if (vm.loadError.isNotEmpty()) Text(vm.loadError, color = MaterialTheme.colorScheme.error)
+                    vm.summary?.let { s ->
+                        s.lastSyncAt?.let { Text("Last sync $it", style = MaterialTheme.typography.bodySmall) }
+                        s.coverage?.let { Text("Coverage ${(it * 100).toInt()}% of the last 30 days", style = MaterialTheme.typography.bodySmall) }
+                        if (s.metrics.values.none { it.number != null || it.text != null }) {
+                            Text("No data yet. Connect a wearable on Promop's Wearables tab; values appear here after its first sync.",
+                                Modifier.padding(top = 8.dp))
+                        }
+                    }
+                }
+                item {
+                    val summary = vm.summary ?: return@item
+                    val section = sections[tab]
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${section.title} (30-day)", style = MaterialTheme.typography.titleMedium)
+                        section.key?.let { vm.notes[it] }?.let { NoteCard(it) }
+                        // A plain grid inside a list: two columns, built row by row.
+                        section.specs.chunked(2).forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                row.forEach { spec -> Tile(spec, summary.metrics[spec.field], Modifier.weight(1f)) }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
