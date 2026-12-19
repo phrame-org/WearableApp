@@ -9,7 +9,6 @@ private let groups: [Group] = [
     Group(key: "activity", title: "Activity & Energy", specs: [
         Spec(field: "median_daily_steps_30d", label: "Daily steps", unit: "steps", digits: 0),
         Spec(field: "workout_minutes_per_day_30d", label: "Workout minutes", unit: "min per workout day", digits: 0),
-        Spec(field: "activity_trend_30d", label: "Activity trend", unit: "", digits: 0),
         Spec(field: "distance_km_per_day_30d", label: "Distance", unit: "km/day", digits: 2),
         Spec(field: "flights_climbed_per_day_30d", label: "Flights climbed", unit: "per day", digits: 0),
         Spec(field: "active_energy_per_day_30d", label: "Active energy", unit: "kcal/day", digits: 0),

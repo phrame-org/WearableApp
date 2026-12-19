@@ -50,5 +50,6 @@ class LatestDayTest {
         val activity = SECTIONS.first { it.key == "activity" }.specs.map { it.field }
         assertEquals(listOf("median_daily_steps_30d", "workout_minutes_per_day_30d"), activity.take(2))
         assertEquals(false, "active_minutes_per_day_30d" in activity)
+        assertEquals(false, "activity_trend_30d" in activity)
     }
 }

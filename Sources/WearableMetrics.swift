@@ -59,7 +59,6 @@ final class WearableMetrics: ObservableObject {
 
         // Activity
         let steps = await daily(.stepCount, .cumulativeSum, count, start) { $0.sumQuantity() }
-        let exercise = await daily(.appleExerciseTime, .cumulativeSum, .minute(), start) { $0.sumQuantity() }
         // Cardiovascular
         let rhr = await overall(.restingHeartRate, .discreteAverage, perMin, start) { $0.averageQuantity() }
         let sdnn = await overall(.heartRateVariabilitySDNN, .discreteAverage, ms, start) { $0.averageQuantity() }
@@ -144,10 +143,7 @@ final class WearableMetrics: ObservableObject {
             ]),
             MetricGroup(id: "activity", title: "Activity", tiles: [
                 t("steps", "Daily steps", "steps", Self.median(steps), 0),
-                t("active_min", "Exercise (intensity) minutes / day", "min", Self.mean(exercise), 0),
                 t("workout", "Workout minutes", "min per workout day", workout, 0),
-                MetricTile(id: "trend", label: "Activity trend", unit: "",
-                           value: Self.trend(steps), note: nil),
             ]),
             MetricGroup(id: "gait", title: "Gait & mobility", tiles: [
                 t("speed", "Walking speed", "km/hr", speed.map { $0 * 3.6 }, 2),
@@ -256,14 +252,6 @@ final class WearableMetrics: ObservableObject {
         guard !v.isEmpty else { return nil }
         let s = v.sorted(), m = s.count / 2
         return s.count % 2 == 1 ? s[m] : (s[m - 1] + s[m]) / 2
-    }
-
-    /// Later half of the 30 days against the earlier half, by daily steps.
-    private static func trend(_ steps: [Double]) -> String {
-        guard steps.count >= 10, let a = median(Array(steps.prefix(steps.count / 2))),
-              let b = median(Array(steps.suffix(steps.count / 2))), a > 0 else { return "Not enough data" }
-        let change = (b - a) / a
-        return change > 0.1 ? "Improving" : change < -0.1 ? "Declining" : "Stable"
     }
 
     private static func format(_ v: Double, _ digits: Int) -> String {
