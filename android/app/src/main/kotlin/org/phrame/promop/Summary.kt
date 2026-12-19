@@ -68,7 +68,6 @@ val SECTIONS = listOf(
     Section("activity", "Activity & Energy", listOf(
         Spec("median_daily_steps_30d", "Daily steps", "steps", 0),
         Spec("workout_minutes_per_day_30d", "Workout minutes", "min per workout day", 0),
-        Spec("activity_trend_30d", "Activity trend", "", 0),
         Spec("distance_km_per_day_30d", "Distance", "km/day", 2),
         Spec("flights_climbed_per_day_30d", "Flights climbed", "per day", 0),
         Spec("active_energy_per_day_30d", "Active energy", "kcal/day", 0),
