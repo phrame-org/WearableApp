@@ -164,10 +164,18 @@ private struct PromopTile: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(spec.label).font(.caption).foregroundColor(.secondary).lineLimit(2, reservesSpace: true)
             if let v = metric?.value {
-                Text(v.text(digits: spec.digits))
-                    .font(.system(.title2, design: .rounded).weight(.semibold))
-                    .minimumScaleFactor(0.6).lineLimit(1)
-                Text(spec.unit.isEmpty ? " " : spec.unit).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(v.text(digits: spec.digits))
+                            .font(.system(.title2, design: .rounded).weight(.semibold))
+                            .minimumScaleFactor(0.6).lineLimit(1)
+                        Text(spec.unit.isEmpty ? " " : spec.unit).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    if let day = metric?.latest, case .number = v {
+                        LatestValue(day: day, digits: spec.digits, unit: spec.unit)
+                    }
+                }
             } else {
                 Text("\u{2014}").font(.system(.title2, design: .rounded)).foregroundColor(.secondary)
                 Text("No data").font(.caption2).foregroundColor(.secondary)
@@ -193,6 +201,43 @@ private struct PromopTile: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityHint("Shows the chart")
+    }
+}
+
+extension SummaryMetric {
+    /// The newest day the 30-day figure covers: yesterday's steps, last night's sleep, today's weight.
+    var latest: SummaryDay? {
+        let dated = days.filter { $0.day != nil }.sorted { $0.date < $1.date }
+        return dated.last { $0.inWindow } ?? dated.last
+    }
+}
+
+/// "Today", "Yesterday", or the date, for the newest day's number.
+func latestDayLabel(_ d: SummaryDay) -> String {
+    guard let day = d.day else { return d.date }
+    let cal = Calendar.current
+    if cal.isDateInToday(day) { return "Today" }
+    if cal.isDateInYesterday(day) { return "Yesterday" }
+    return day.formatted(.dateTime.month(.abbreviated).day())
+}
+
+/// The newest day's number, shown on the right of a tile and of the detail's heading.
+private struct LatestValue: View {
+    let day: SummaryDay
+    let digits: Int
+    let unit: String
+    var large = false
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(MetricValue.number(day.value).text(digits: digits))
+                .font(large ? .system(.title, design: .rounded).weight(.semibold)
+                            : .system(.title3, design: .rounded).weight(.semibold))
+                .foregroundColor(Color(red: 0.13, green: 0.55, blue: 0.24))   // green: apart from the averages
+                .minimumScaleFactor(0.6).lineLimit(1)
+            Text(latestDayLabel(day)).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(latestDayLabel(day)): \(MetricValue.number(day.value).text(digits: digits)) \(unit)")
     }
 }
 
@@ -293,9 +338,15 @@ private struct MetricDetail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let v = metric?.value {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(v.text(digits: spec.digits)).font(.system(.largeTitle, design: .rounded).weight(.bold))
-                            Text(spec.unit).foregroundColor(.secondary)
+                        HStack(alignment: .top) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(v.text(digits: spec.digits)).font(.system(.largeTitle, design: .rounded).weight(.bold))
+                                Text(spec.unit).foregroundColor(.secondary)
+                            }
+                            Spacer(minLength: 8)
+                            if let day = metric?.latest, case .number = v {
+                                LatestValue(day: day, digits: spec.digits, unit: spec.unit, large: true)
+                            }
                         }
                     }
                     if let agg = metric?.aggregate { Text(agg).font(.footnote).foregroundColor(.secondary) }

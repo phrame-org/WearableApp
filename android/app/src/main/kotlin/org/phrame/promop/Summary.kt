@@ -6,8 +6,11 @@ import java.time.LocalDate
 data class Day(val date: LocalDate, val value: Double, val inWindow: Boolean)
 /** One device's share of a metric, sent when two or more devices feed it. */
 data class Source(val key: String, val label: String, val number: Double?, val days: List<Day>)
+data class StandardCode(val system: String?, val code: String?)
 data class Metric(val field: String, val number: Double?, val text: String?, val days: List<Day>,
-                  val sources: List<Source> = emptyList())
+                  val sources: List<Source> = emptyList(), val aggregate: String? = null,
+                  val windowStart: LocalDate? = null, val windowEnd: LocalDate? = null,
+                  val standardCode: StandardCode? = null)
 data class Summary(val lastSyncAt: String?, val coverage: Double?, val metrics: Map<String, Metric>) {
     companion object {
         private fun parseDays(days: org.json.JSONArray?): List<Day> =
@@ -36,6 +39,11 @@ data class Summary(val lastSyncAt: String?, val coverage: Double?, val metrics: 
                     v as? String,
                     parseDays(m.optJSONArray("days")),
                     parseSources(m.optJSONArray("sources")),
+                    m.optString("aggregate").ifEmpty { null },
+                    m.optJSONObject("window")?.let { w -> runCatching { LocalDate.parse(w.getString("start")) }.getOrNull() },
+                    m.optJSONObject("window")?.let { w -> runCatching { LocalDate.parse(w.getString("end")) }.getOrNull() },
+                    m.optJSONObject("standard_code")?.let { c ->
+                        StandardCode(c.optString("system").ifEmpty { null }, c.optString("code").ifEmpty { null }) },
                 )
             }
             Summary(j.optString("last_sync_at").ifEmpty { null },
