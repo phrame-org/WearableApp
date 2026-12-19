@@ -47,6 +47,7 @@ fun WearablesScreen(vm: AppViewModel) {
             } == true
         }
         var selected by rememberSaveable { mutableStateOf(0) }
+        var picked by remember { mutableStateOf<Spec?>(null) }
         val tab = selected.coerceIn(0, sections.lastIndex)
         Column(Modifier.padding(pad).fillMaxSize()) {
             ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
@@ -78,7 +79,7 @@ fun WearablesScreen(vm: AppViewModel) {
                         // A plain grid inside a list: two columns, built row by row.
                         section.specs.chunked(2).forEach { row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                row.forEach { spec -> Tile(spec, summary.metrics[spec.field], Modifier.weight(1f)) }
+                                row.forEach { spec -> Tile(spec, summary.metrics[spec.field], Modifier.weight(1f)) { picked = spec } }
                                 if (row.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
@@ -86,6 +87,7 @@ fun WearablesScreen(vm: AppViewModel) {
                 }
             }
         }
+        picked?.let { spec -> MetricDetail(spec, vm.summary?.metrics?.get(spec.field)) { picked = null } }
     }
 }
 
@@ -109,14 +111,27 @@ fun sourceColor(key: String): Color = when (key.lowercase()) {
 }
 
 @Composable
-private fun Tile(spec: Spec, metric: Metric?, modifier: Modifier) {
+private fun Tile(spec: Spec, metric: Metric?, modifier: Modifier, onClick: () -> Unit = {}) {
     val shown = metric.display(spec.digits)
     val split = metric?.sources.orEmpty().filter { s -> s.days.any { it.inWindow } || s.number != null }
-    Card(modifier.heightIn(min = 112.dp), shape = RoundedCornerShape(12.dp)) {
+    Card(onClick, modifier.heightIn(min = 112.dp), shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(spec.label, style = MaterialTheme.typography.labelSmall, maxLines = 2)
-            Text(shown ?: "—", style = MaterialTheme.typography.titleLarge, maxLines = 1)
-            Text(if (shown == null) "No data" else spec.unit, style = MaterialTheme.typography.labelSmall)
+            val latest = if (metric?.number != null) metric.latestDay() else null
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(shown ?: "—", style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                    Text(if (shown == null) "No data" else spec.unit, style = MaterialTheme.typography.labelSmall)
+                }
+                // The newest day the figure covers (yesterday's steps, last night's sleep, today's weight), on the right.
+                latest?.let { d ->
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(formatNumber(d.value, spec.digits), style = MaterialTheme.typography.titleMedium,
+                            color = LATEST_GREEN, maxLines = 1)   // green: apart from the averages
+                        Text(dayLabel(d.date), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
+            }
             if (split.size > 1) {
                 // One number and one line per device, each in its own colour.
                 split.forEach { s ->
@@ -176,3 +191,16 @@ fun Sparkline(values: List<Double>, modifier: Modifier = Modifier) {
         drawPath(path, color, style = Stroke(width = 3f))
     }
 }
+
+/** The newest day the 30-day figure covers, else the newest day there is. */
+fun Metric.latestDay(): Day? = days.filter { it.inWindow }.maxByOrNull { it.date } ?: days.maxByOrNull { it.date }
+
+/** "Today", "Yesterday", or the date, for the newest day's number. */
+fun dayLabel(date: java.time.LocalDate, today: java.time.LocalDate = java.time.LocalDate.now()): String = when (date) {
+    today -> "Today"
+    today.minusDays(1) -> "Yesterday"
+    else -> date.format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.getDefault()))
+}
+
+/** The newest day's number, apart from the averages. */
+val LATEST_GREEN = Color(0xFF2E7D32)
