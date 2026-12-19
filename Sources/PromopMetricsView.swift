@@ -410,15 +410,30 @@ private struct MetricDetail: View {
 }
 
 /// A note Claude wrote on the server about one section's 30-day values.
+/// Open by default; the choice is kept between launches and holds for every section.
 private struct NoteCard: View {
     let note: SectionNote
+    @AppStorage("tipsExpanded") private var expanded = true
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("AI-written summary", systemImage: "sparkles").font(.caption.weight(.semibold)).foregroundColor(.secondary)
-            if !note.summary.isEmpty { Text(note.summary).font(.subheadline) }
-            ForEach(note.recommendations, id: \.self) { Text("\u{2022} \($0)").font(.footnote) }
-            Text("Written by an AI from your data. Not medical advice; check with your care team.")
-                .font(.caption2).foregroundColor(.secondary)
+            Button { withAnimation { expanded.toggle() } } label: {
+                HStack {
+                    Label("AI-written summary", systemImage: "sparkles").font(.caption.weight(.semibold)).foregroundColor(.secondary)
+                    Spacer()
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold)).foregroundColor(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("AI-written summary")
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityHint(expanded ? "Double tap to collapse" : "Double tap to expand")
+            if expanded {
+                if !note.summary.isEmpty { Text(note.summary).font(.subheadline) }
+                ForEach(note.recommendations, id: \.self) { Text("\u{2022} \($0)").font(.footnote) }
+                Text("Written by an AI from your data. Not medical advice; check with your care team.")
+                    .font(.caption2).foregroundColor(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
