@@ -1,6 +1,8 @@
 package org.phrame.promop
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -93,13 +95,30 @@ fun WearablesScreen(vm: AppViewModel) {
 
 @Composable
 private fun NoteCard(note: Note) {
+    // Open by default; the choice is kept between launches and holds for every section.
+    val prefs = LocalContext.current.getSharedPreferences("promop", android.content.Context.MODE_PRIVATE)
+    var expanded by remember { mutableStateOf(prefs.getBoolean(TIPS_EXPANDED, true)) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (note.summary.isNotEmpty()) Text(note.summary, style = MaterialTheme.typography.bodyMedium)
-            note.recommendations.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) "Collapse tips" else "Expand tips") {
+                    expanded = !expanded
+                    prefs.edit().putBoolean(TIPS_EXPANDED, expanded).apply()
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Tips", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Text(if (expanded) "\u25B2" else "\u25BC", style = MaterialTheme.typography.labelSmall)
+            }
+            if (expanded) {
+                if (note.summary.isNotEmpty()) Text(note.summary, style = MaterialTheme.typography.bodyMedium)
+                note.recommendations.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+            }
         }
     }
 }
+
+private const val TIPS_EXPANDED = "tipsExpanded"
 
 /** One colour per device, the same on every tile. */
 fun sourceColor(key: String): Color = when (key.lowercase()) {
