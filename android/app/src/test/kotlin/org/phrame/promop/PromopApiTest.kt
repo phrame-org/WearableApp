@@ -274,4 +274,37 @@ class PromopApiTest {
         assertTrue(e!!.message!!.contains("520") && e.message!!.contains("Refresh"))
         assertEquals(2, server.requestCount)
     }
+
+    // workouts
+
+    private val workoutsJson = """{"workouts":[
+        {"id":"a1","source":"garmin","source_label":"Garmin","activity_type":"running","activity_label":"Running","title":"Morning run",
+         "start":"2026-12-18T07:00:00Z","end":"2026-12-18T07:45:00Z","duration_minutes":45.0,"distance_km":8.2,"active_energy_kcal":520.0,
+         "avg_heart_rate":142.0,"max_heart_rate":171.0},
+        {"id":"b2","source":"oura","source_label":"Oura","activity_type":"yoga","activity_label":"Yoga","title":null,
+         "start":"2026-12-17T18:00:00Z","end":"2026-12-17T18:30:00Z","duration_minutes":30.0,"distance_km":null,"active_energy_kcal":null,
+         "avg_heart_rate":null,"max_heart_rate":null}]}"""
+
+    @Test fun workoutsAreReadWithTheirOptionalFigures() = runTest {
+        store.userId = "u-1"; store.accessToken = "tok"
+        reply(200, workoutsJson)
+        val list = api.workouts(base)
+        assertEquals("/api/v1/sdk/users/u-1/workouts/", server.takeRequest().path)
+        assertEquals(2, list.size)
+        assertEquals("Morning run", list[0].title)
+        assertEquals(8.2, list[0].distanceKm!!, 0.0)
+        assertNull(list[1].title); assertNull(list[1].distanceKm); assertNull(list[1].avgHeartRate)
+        assertEquals("Garmin · 45 min · 8.2 km · 520 kcal · avg 142 bpm · max 171 bpm", workoutDetail(list[0]))
+        assertEquals("Oura · 30 min", workoutDetail(list[1]))
+    }
+
+    @Test fun noWorkoutsRouteMeansNoWorkouts() = runTest {
+        store.userId = "u-1"; store.accessToken = "tok"
+        reply(404, "{}")
+        assertTrue(api.workouts(base).isEmpty())
+    }
+
+    @Test fun tabTitlesAreShortAndWorkoutsFollowsActivity() {
+        assertEquals(listOf("Activity", "Workouts", "Sleep", "Body", "Heart", "Gait"), SECTIONS.map { it.title })
+    }
 }

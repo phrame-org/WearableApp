@@ -41,6 +41,19 @@ class HealthSyncTest {
             b[2].getJSONObject("data").getJSONArray("workouts").getJSONObject(0).getJSONObject("source").getString("appId"))
     }
 
+    @Test fun workoutCarriesItsTypeTitleAndFiguresOnlyWhenKnown() {
+        val b = HealthPayload.bodies(emptyList(), emptyList(), listOf(
+            HcWorkout("w1", t0, t0.plusSeconds(1800), null, "com.garmin", "running", "Morning run", 5200.0, 410.0, 140.0, 165.0),
+            HcWorkout("w2", t0, t0.plusSeconds(1800))))
+        val w = b[0].getJSONObject("data").getJSONArray("workouts")
+        val a = w.getJSONObject(0)
+        assertEquals("running", a.getString("type")); assertEquals("Morning run", a.getString("title"))
+        assertEquals(5200.0, a.getDouble("distanceMeters"), 0.0); assertEquals(410.0, a.getDouble("activeEnergyKcal"), 0.0)
+        assertEquals(140.0, a.getDouble("averageHeartRate"), 0.0); assertEquals(165.0, a.getDouble("maxHeartRate"), 0.0)
+        val bare = w.getJSONObject(1)
+        listOf("type", "title", "distanceMeters", "activeEnergyKcal", "averageHeartRate", "maxHeartRate").forEach { assertFalse(it, bare.has(it)) }
+    }
+
     @Test fun bodyUsesTheNamesAndUnitsPromopReads() {
         val b = HealthPayload.bodies(
             listOf(HcRecord("STEP_COUNT", "s1", t0, t0.plusSeconds(60), 120.0, "count", ZoneOffset.ofHours(-8))),

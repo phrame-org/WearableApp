@@ -80,6 +80,42 @@ enum MetricValue: Decodable {
     }
 }
 
+/// One recorded activity from one device, as `sdk/users/<id>/workouts/` returns it.
+struct Workout: Decodable, Identifiable {
+    let id: String
+    let source: String
+    let sourceLabel: String
+    let activityType: String
+    let activityLabel: String
+    let title: String?
+    let start: Date
+    let end: Date
+    let durationMinutes: Double
+    let distanceKm: Double?
+    let activeEnergyKcal: Double?
+    let avgHeartRate: Double?
+    let maxHeartRate: Double?
+
+    /// Decodes the answer's `workouts` list, reading ISO-8601 times with or without fractional seconds.
+    static func decodeList(_ data: Data) throws -> [Workout] {
+        struct Body: Decodable { let workouts: [Workout] }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .custom { d in
+            let raw = try d.singleValueContainer().decode(String.self)
+            if let date = ISO8601DateFormatter().date(from: raw) ?? ISO8601DateFormatter.fractionalSeconds.date(from: raw) { return date }
+            throw DecodingError.dataCorrupted(.init(codingPath: d.codingPath, debugDescription: "Bad date \(raw)"))
+        }
+        return try decoder.decode(Body.self, from: data).workouts
+    }
+}
+
+extension ISO8601DateFormatter {
+    static let fractionalSeconds: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
+}
+
 enum PromopAPIError: LocalizedError {
     case notSignedIn, status(Int), off
     var errorDescription: String? {
@@ -106,6 +142,19 @@ enum PromopAPI {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(Summary.self, from: data)
+    }
+
+    /// The recorded activities of the last 90 days, newest first. A server without the route (404)
+    /// has none, which is an empty list and not an error.
+    static func workouts(host: String) async throws -> [Workout] {
+        let (data, code) = try await authorizedGet(host: host, path: "workouts/")
+        switch code {
+        case 200: return try Workout.decodeList(data)
+        case 404: return []
+        case 401: throw PromopAPIError.notSignedIn
+        case 403: throw PromopAPIError.off
+        default: throw PromopAPIError.status(code)
+        }
     }
 
     /// The note Claude wrote for each Wearables section, read with the phone's own token, which the

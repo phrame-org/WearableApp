@@ -34,6 +34,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var summary by mutableStateOf<Summary?>(null); private set
     var notes by mutableStateOf<Map<String, Note>>(emptyMap()); private set
+    var workouts by mutableStateOf<List<Workout>>(emptyList()); private set
     var loadError by mutableStateOf(""); private set
     var loading by mutableStateOf(false); private set
 
@@ -208,6 +209,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 if (store.userId == null) api.redeem(base, api.makeCode(base))
                 summary = api.summary(base)
+                // The activity list is extra: a failure leaves the tiles alone.
+                workouts = try { api.workouts(base) } catch (_: ApiException) { workouts }
                 store.personId?.let { id -> notes = try { api.notes(base, id) } catch (_: ApiException) { emptyMap() } }
             } catch (e: ApiException) { loadError = e.message.orEmpty() } finally { loading = false }
         }
@@ -249,7 +252,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 api.deleteAccount(base)
                 HealthSyncWorker.cancel(getApplication())
-                summary = null; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
+                summary = null; workouts = emptyList(); notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
                 email = ""
             } catch (e: ApiException) { error = e.message.orEmpty() } finally { working = false }
         }
@@ -260,7 +263,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             HealthSyncWorker.cancel(getApplication())
             api.signOut(base)
-            summary = null; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
+            summary = null; workouts = emptyList(); notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
         }
     }
 }

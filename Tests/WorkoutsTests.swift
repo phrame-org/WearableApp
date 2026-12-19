@@ -1,0 +1,26 @@
+import XCTest
+@testable import PromopSync
+
+final class WorkoutsTests: XCTestCase {
+    func testDecodesWorkoutsWithAndWithoutOptionalFields() throws {
+        let json = """
+        {"workouts": [
+          {"id": "a1", "source": "garmin", "source_label": "Garmin", "activity_type": "running",
+           "activity_label": "Running", "title": "Morning run", "start": "2026-12-18T07:00:00Z",
+           "end": "2026-12-18T07:45:30.500Z", "duration_minutes": 45.5, "distance_km": 8.2,
+           "active_energy_kcal": 510, "avg_heart_rate": 152, "max_heart_rate": 178},
+          {"id": "b2", "source": "apple", "source_label": "Apple Health", "activity_type": "yoga",
+           "activity_label": "Yoga", "title": null, "start": "2026-12-17T18:00:00Z",
+           "end": "2026-12-17T18:30:00Z", "duration_minutes": 30, "distance_km": null,
+           "active_energy_kcal": null, "avg_heart_rate": null, "max_heart_rate": null}]}
+        """.data(using: .utf8)!
+        let list = try Workout.decodeList(json)
+        XCTAssertEqual(list.map(\.id), ["a1", "b2"])
+        XCTAssertEqual(list[0].sourceLabel, "Garmin")
+        XCTAssertEqual(list[0].distanceKm, 8.2)
+        XCTAssertEqual(list[0].maxHeartRate, 178)
+        XCTAssertNil(list[1].title)
+        XCTAssertNil(list[1].avgHeartRate)
+        XCTAssertEqual(list[1].durationMinutes, 30)
+    }
+}

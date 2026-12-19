@@ -6,7 +6,7 @@ private struct Spec { let field: String; let label: String; let unit: String; le
 private struct Group { let key: String; let title: String; let specs: [Spec] }
 
 private let groups: [Group] = [
-    Group(key: "activity", title: "Activity & Energy", specs: [
+    Group(key: "activity", title: "Activity", specs: [
         Spec(field: "median_daily_steps_30d", label: "Daily steps", unit: "steps", digits: 0),
         Spec(field: "workout_minutes_per_day_30d", label: "Workout minutes", unit: "min per workout day", digits: 0),
         Spec(field: "distance_km_per_day_30d", label: "Distance", unit: "km/day", digits: 2),
@@ -15,6 +15,7 @@ private let groups: [Group] = [
         Spec(field: "basal_energy_per_day_30d", label: "Basal energy", unit: "kcal/day", digits: 0),
         Spec(field: "total_energy_per_day_30d", label: "Total energy", unit: "kcal/day", digits: 0),
         Spec(field: "sedentary_hours_per_day_30d", label: "Sedentary time", unit: "hrs/day", digits: 1)]),
+    Group(key: "workouts", title: "Workouts", specs: []),
     Group(key: "sleep", title: "Sleep", specs: [
         Spec(field: "sleep_duration_hours_avg_30d", label: "Avg sleep duration", unit: "hrs", digits: 1),
         Spec(field: "deep_sleep_hours_avg_30d", label: "Avg deep sleep", unit: "hrs", digits: 1),
@@ -30,7 +31,7 @@ private let groups: [Group] = [
         Spec(field: "body_water_pct_avg_30d", label: "Body water", unit: "%", digits: 1),
         Spec(field: "muscle_mass_kg_avg_30d", label: "Muscle mass", unit: "kg", digits: 1),
         Spec(field: "bone_mass_kg_avg_30d", label: "Bone mass", unit: "kg", digits: 1)]),
-    Group(key: "cardiovascular", title: "Heart & Breathing", specs: [
+    Group(key: "cardiovascular", title: "Heart", specs: [
         Spec(field: "resting_heart_rate_avg_30d", label: "Resting heart rate", unit: "bpm", digits: 0),
         Spec(field: "heart_rate_max_avg_30d", label: "Avg daily max heart rate", unit: "bpm", digits: 1),
         Spec(field: "heart_rate_min_avg_30d", label: "Avg daily min heart rate", unit: "bpm", digits: 1),
@@ -43,7 +44,7 @@ private let groups: [Group] = [
         Spec(field: "oxygen_saturation_avg_30d", label: "Avg SpO\u{2082}", unit: "%", digits: 1),
         Spec(field: "respiratory_rate_avg_30d", label: "Respiratory rate", unit: "breaths/min", digits: 1),
         Spec(field: "vo2_max_avg_30d", label: "VO\u{2082} max", unit: "mL/kg/min", digits: 1)]),
-    Group(key: "gait-mobility", title: "Gait & Mobility", specs: [
+    Group(key: "gait-mobility", title: "Gait", specs: [
         Spec(field: "walking_speed_avg_30d", label: "Walking speed", unit: "km/hr", digits: 2),
         Spec(field: "walking_step_length_avg_30d", label: "Step length", unit: "cm", digits: 1),
         Spec(field: "walking_double_support_pct_avg_30d", label: "Double support", unit: "%", digits: 1),
@@ -70,6 +71,8 @@ struct PromopMetricsView: View {
     @State private var picked: Picked?
     @State private var notes: [String: SectionNote] = [:]
     @State private var selectedKey = "activity"
+    @State private var workouts: [Workout]?
+    @State private var workoutDevice: String?
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
@@ -86,7 +89,10 @@ struct PromopMetricsView: View {
                     if let summary {
                         header(summary)
                         let byField = Dictionary(uniqueKeysWithValues: summary.metrics.map { ($0.field, $0) })
-                        ForEach(shownGroups.filter { $0.key == currentKey }, id: \.title) { group in
+                        if currentKey == "workouts" {
+                            WorkoutsSection(workouts: workouts, device: $workoutDevice)
+                        }
+                        ForEach(shownGroups.filter { $0.key == currentKey && $0.key != "workouts" }, id: \.title) { group in
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("\(group.title) (30-day)").font(.headline)
                                     .accessibilityAddTraits(.isHeader)
@@ -120,7 +126,7 @@ struct PromopMetricsView: View {
     private var shownGroups: [Group] {
         let byField = Dictionary(uniqueKeysWithValues: (summary?.metrics ?? []).map { ($0.field, $0) })
         return groups.filter { group in
-            group.title != "Gait & Mobility" || group.specs.contains { byField[$0.field]?.value != nil }
+            group.key != "gait-mobility" || group.specs.contains { byField[$0.field]?.value != nil }
         }
     }
 
@@ -148,6 +154,8 @@ struct PromopMetricsView: View {
         catch { self.error = error.localizedDescription }
         // The notes are optional: the server leaves them out when off, and a failure just hides them.
         // The phone's own token reads them; a server that cannot answer that way is asked with the web session.
+        // Workouts are optional too: an older server has none, which reads as an empty list.
+        workouts = (try? await PromopAPI.workouts(host: model.host)) ?? workouts ?? []
         if let fresh = await PromopAPI.sectionNotes(host: model.host) { notes = fresh }
         else if let base = AccountAPI.normalized(model.host) { notes = (try? await AccountAPI.sectionNotes(base: base)) ?? [:] }
     }
@@ -467,5 +475,99 @@ private struct SectionTabs: View {
         }
         .background(Color(.systemBackground))
         .overlay(Divider(), alignment: .bottom)
+    }
+}
+
+/// The Workouts tab: each recorded activity, newest first, grouped by day, with a device filter
+/// when two or more devices have recorded one.
+private struct WorkoutsSection: View {
+    let workouts: [Workout]?
+    @Binding var device: String?
+
+    private var devices: [(key: String, label: String)] {
+        var seen: [String: String] = [:]
+        for w in workouts ?? [] where seen[w.source] == nil { seen[w.source] = w.sourceLabel }
+        return seen.map { ($0.key, $0.value) }.sorted { $0.label < $1.label }
+    }
+
+    private var shown: [Workout] {
+        (workouts ?? []).filter { device == nil || $0.source == device }
+    }
+
+    private var days: [(day: Date, items: [Workout])] {
+        let cal = Calendar.current
+        let grouped = Dictionary(grouping: shown) { cal.startOfDay(for: $0.start) }
+        return grouped.keys.sorted(by: >).map { ($0, grouped[$0]!.sorted { $0.start > $1.start }) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Workouts (90-day)").font(.headline).accessibilityAddTraits(.isHeader)
+            if devices.count > 1 {
+                Picker("Device", selection: $device) {
+                    Text("All devices").tag(String?.none)
+                    ForEach(devices, id: \.key) { Text($0.label).tag(String?.some($0.key)) }
+                }.pickerStyle(.menu)
+            }
+            if workouts == nil {
+                ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+            } else if shown.isEmpty {
+                Text("No workouts recorded yet. Activities your devices record show here after they sync.")
+                    .font(.footnote).foregroundColor(.secondary)
+            }
+            ForEach(days, id: \.day) { group in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(dayLabel(group.day)).font(.subheadline.weight(.semibold)).foregroundColor(.secondary)
+                    ForEach(group.items) { WorkoutRow(workout: $0) }
+                }
+            }
+        }
+    }
+
+    private func dayLabel(_ d: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return "Today" }
+        if cal.isDateInYesterday(d) { return "Yesterday" }
+        return d.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+    }
+}
+
+private struct WorkoutRow: View {
+    let workout: Workout
+
+    private var details: String {
+        var parts = [duration(workout.durationMinutes)]
+        if let km = workout.distanceKm { parts.append("\(km.formatted(.number.precision(.fractionLength(2)))) km") }
+        if let kcal = workout.activeEnergyKcal { parts.append("\(kcal.formatted(.number.precision(.fractionLength(0)))) kcal") }
+        if let avg = workout.avgHeartRate {
+            var hr = "\(avg.formatted(.number.precision(.fractionLength(0)))) bpm avg"
+            if let mx = workout.maxHeartRate { hr += ", \(mx.formatted(.number.precision(.fractionLength(0)))) max" }
+            parts.append(hr)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func duration(_ minutes: Double) -> String {
+        let m = Int(minutes.rounded())
+        return m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min"
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Circle().fill(SourceColor.of(workout.source)).frame(width: 10, height: 10).padding(.top, 5)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(workout.title?.isEmpty == false ? "\(workout.title!) · \(workout.activityLabel)" : workout.activityLabel)
+                    .font(.subheadline.weight(.semibold))
+                Text("\(workout.start.formatted(date: .omitted, time: .shortened)) · \(workout.sourceLabel)")
+                    .font(.caption).foregroundColor(.secondary)
+                Text(details).font(.footnote)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
