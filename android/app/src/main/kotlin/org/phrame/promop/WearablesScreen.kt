@@ -106,10 +106,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.workoutItems(workouts
     item {
         var picked by rememberSaveable { mutableStateOf<String?>(null) }
         val all = remember(workouts) { workouts.sortedByDescending { it.start } }
-        val devices = all.map { it.source to it.sourceLabel }.distinct()
+        val devices = all.flatMap { it.devices }.distinctBy { it.first }
         // A device that is no longer in the list (a refresh dropped it) is not a filter: show everything.
         val device = picked?.takeIf { p -> devices.any { it.first == p } }
-        val shown = all.filter { device == null || it.source == device }
+        val shown = all.filter { device == null || it.devices.any { d -> d.first == device } }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Workouts (last 90 days)", style = MaterialTheme.typography.titleMedium)
             if (devices.size > 1) {
@@ -156,7 +156,7 @@ fun workoutHeading(w: Workout): String = w.title?.let { "$it · ${w.activityLabe
 
 /** "Garmin · 45 min · 8.20 km · 520 kcal · avg 142 bpm", leaving out what the device did not record. Rounded, not cut off, as on iOS. */
 fun workoutDetail(w: Workout): String = listOfNotNull(
-    w.sourceLabel,
+    w.deviceLabels,
     "${w.durationMinutes.roundToInt()} min",
     w.distanceKm?.let { "%.2f km".format(it) },
     w.activeEnergyKcal?.let { "${it.roundToInt()} kcal" },

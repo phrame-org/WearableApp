@@ -127,7 +127,14 @@ const val WORKOUTS_KEY = "workouts"
 data class Workout(val id: String, val source: String, val sourceLabel: String, val activityLabel: String,
                    val title: String?, val start: java.time.Instant, val end: java.time.Instant,
                    val durationMinutes: Double, val distanceKm: Double?, val activeEnergyKcal: Double?,
-                   val avgHeartRate: Double?, val maxHeartRate: Double?) {
+                   val avgHeartRate: Double?, val maxHeartRate: Double?,
+                   /** Every device that recorded it (key to label), the longest recording first; empty from an older server. */
+                   val sources: List<Pair<String, String>> = emptyList()) {
+    /** The devices to name and filter by: [sources], else the one [source]. */
+    val devices: List<Pair<String, String>> get() = sources.distinctBy { it.first }.ifEmpty { listOf(source to sourceLabel) }
+    /** "Garmin + Apple Health". */
+    val deviceLabels: String get() = devices.joinToString(" + ") { it.second }
+
     companion object {
         /** The newest-first list from `{"workouts": [...]}`; items that cannot be read are skipped, null if the body is not that. */
         fun parseList(body: String): List<Workout>? = try {
@@ -142,7 +149,15 @@ data class Workout(val id: String, val source: String, val sourceLabel: String, 
                         if (o.isNull("title")) null else o.optString("title").ifBlank { null },
                         java.time.Instant.parse(o.getString("start")), java.time.Instant.parse(o.getString("end")),
                         o.getDouble("duration_minutes"), num("distance_km"), num("active_energy_kcal"),
-                        num("avg_heart_rate"), num("max_heart_rate"))
+                        num("avg_heart_rate"), num("max_heart_rate"),
+                        o.optJSONArray("sources")?.let { a ->
+                            (0 until a.length()).mapNotNull { j ->
+                                val d = a.optJSONObject(j) ?: return@mapNotNull null
+                                if (d.isNull("source")) return@mapNotNull null
+                                val key = d.optString("source").ifEmpty { return@mapNotNull null }
+                                key to (if (d.isNull("source_label")) "" else d.optString("source_label")).ifEmpty { key }
+                            }
+                        }.orEmpty())
                 }.getOrNull()
             }
         } catch (_: Exception) { null }

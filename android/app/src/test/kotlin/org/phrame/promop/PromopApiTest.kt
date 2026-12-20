@@ -316,6 +316,24 @@ class PromopApiTest {
         assertEquals("Running", workoutHeading(w.copy(title = null)))
     }
 
+    @Test fun aWorkoutFromSeveralDevicesNamesThemAll() {
+        val body = """{"workouts":[{"id":"Garmin:1","source":"Garmin","source_label":"Garmin","start":"2026-12-17T18:00:00Z","end":"2026-12-17T18:45:00Z","duration_minutes":45.0,"sources":[{"source":"Garmin","source_label":"Garmin"},{"source":"Apple","source_label":"Apple Health"}]},{"id":"o","source":"oura","start":"2026-12-17T08:00:00Z","end":"2026-12-17T08:30:00Z","duration_minutes":30.0}]}"""
+        val (merged, single) = Workout.parseList(body)!!
+        assertEquals("Garmin + Apple Health", merged.deviceLabels)
+        assertEquals(listOf("Garmin", "Apple"), merged.devices.map { it.first })
+        assertTrue(workoutDetail(merged).startsWith("Garmin + Apple Health · 45 min"))
+        // An older server sends no list: the one device.
+        assertEquals(listOf("oura" to "oura"), single.devices)
+    }
+
+    @Test fun aBadSourcesEntryNeverDropsTheWorkout() {
+        val body = """{"workouts":[{"id":"a","source":"Garmin","source_label":"Garmin","start":"2026-12-17T18:00:00Z","end":"2026-12-17T18:45:00Z","duration_minutes":45.0,"sources":[5,{"source":null},{"source":"Garmin"},{"source":"Garmin","source_label":"Garmin"},{"source":"Apple","source_label":null}]},{"id":"b","source":"oura","start":"2026-12-17T08:00:00Z","end":"2026-12-17T08:30:00Z","duration_minutes":30.0,"sources":"nope"}]}"""
+        val (a, b) = Workout.parseList(body)!!
+        assertEquals(listOf("Garmin" to "Garmin", "Apple" to "Apple"), a.devices)
+        assertEquals("Garmin + Apple", a.deviceLabels)
+        assertEquals(listOf("oura" to "oura"), b.devices)
+    }
+
     @Test fun oneBadWorkoutItemDoesNotDropTheRest() {
         val body = """{"workouts":[{"id":"bad"},{"id":"ok","source":"oura","start":"2026-12-17T18:00:00Z","end":"2026-12-17T18:30:00Z","duration_minutes":30.0}]}"""
         assertEquals(listOf("ok"), Workout.parseList(body)!!.map { it.id })
