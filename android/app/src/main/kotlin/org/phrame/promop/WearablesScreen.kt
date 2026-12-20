@@ -106,7 +106,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.workoutItems(workouts
     item {
         var picked by rememberSaveable { mutableStateOf<String?>(null) }
         val all = remember(workouts) { workouts.sortedByDescending { it.start } }
-        val devices = all.flatMap { it.devices }.distinct()
+        val devices = all.flatMap { it.devices }.distinctBy { it.first }
         // A device that is no longer in the list (a refresh dropped it) is not a filter: show everything.
         val device = picked?.takeIf { p -> devices.any { it.first == p } }
         val shown = all.filter { device == null || it.devices.any { d -> d.first == device } }

@@ -131,7 +131,7 @@ data class Workout(val id: String, val source: String, val sourceLabel: String, 
                    /** Every device that recorded it (key to label), the longest recording first; empty from an older server. */
                    val sources: List<Pair<String, String>> = emptyList()) {
     /** The devices to name and filter by: [sources], else the one [source]. */
-    val devices: List<Pair<String, String>> get() = sources.ifEmpty { listOf(source to sourceLabel) }
+    val devices: List<Pair<String, String>> get() = sources.distinctBy { it.first }.ifEmpty { listOf(source to sourceLabel) }
     /** "Garmin + Apple Health". */
     val deviceLabels: String get() = devices.joinToString(" + ") { it.second }
 
@@ -153,8 +153,9 @@ data class Workout(val id: String, val source: String, val sourceLabel: String, 
                         o.optJSONArray("sources")?.let { a ->
                             (0 until a.length()).mapNotNull { j ->
                                 val d = a.optJSONObject(j) ?: return@mapNotNull null
+                                if (d.isNull("source")) return@mapNotNull null
                                 val key = d.optString("source").ifEmpty { return@mapNotNull null }
-                                key to d.optString("source_label").ifEmpty { key }
+                                key to (if (d.isNull("source_label")) "" else d.optString("source_label")).ifEmpty { key }
                             }
                         }.orEmpty())
                 }.getOrNull()

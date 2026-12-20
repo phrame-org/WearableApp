@@ -43,6 +43,25 @@ final class WorkoutsTests: XCTestCase {
         XCTAssertEqual(list[1].deviceLabels, "Oura Ring")
     }
 
+    func testABadSourcesEntryNeverDropsTheWorkout() throws {
+        let json = """
+        {"workouts": [
+          {"id": "a", "source": "Garmin", "source_label": "Garmin", "activity_type": "running", "activity_label": "Running",
+           "title": null, "start": "2026-12-18T07:00:00Z", "end": "2026-12-18T07:45:00Z", "duration_minutes": 45,
+           "distance_km": null, "active_energy_kcal": null, "avg_heart_rate": null, "max_heart_rate": null,
+           "sources": [5, {"source": null}, {"source": "Garmin"}, {"source": "Garmin", "source_label": "Garmin"},
+                       {"source": "Apple", "source_label": null}]},
+          {"id": "b", "source": "Oura", "source_label": "Oura Ring", "activity_type": "yoga", "activity_label": "Yoga",
+           "title": null, "start": "2026-12-17T18:00:00Z", "end": "2026-12-17T18:30:00Z", "duration_minutes": 30,
+           "distance_km": null, "active_energy_kcal": null, "avg_heart_rate": null, "max_heart_rate": null,
+           "sources": "nope"}]}
+        """.data(using: .utf8)!
+        let list = try Workout.decodeList(json)
+        XCTAssertEqual(list.map(\.id), ["a", "b"])
+        XCTAssertEqual(list[0].deviceLabels, "Garmin + Apple")
+        XCTAssertEqual(list[1].deviceLabels, "Oura Ring")
+    }
+
     func testOneUnreadableItemDoesNotDropTheRest() throws {
         let json = """
         {"workouts": [

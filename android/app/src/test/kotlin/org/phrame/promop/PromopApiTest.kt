@@ -326,6 +326,14 @@ class PromopApiTest {
         assertEquals(listOf("oura" to "oura"), single.devices)
     }
 
+    @Test fun aBadSourcesEntryNeverDropsTheWorkout() {
+        val body = """{"workouts":[{"id":"a","source":"Garmin","source_label":"Garmin","start":"2026-12-17T18:00:00Z","end":"2026-12-17T18:45:00Z","duration_minutes":45.0,"sources":[5,{"source":null},{"source":"Garmin"},{"source":"Garmin","source_label":"Garmin"},{"source":"Apple","source_label":null}]},{"id":"b","source":"oura","start":"2026-12-17T08:00:00Z","end":"2026-12-17T08:30:00Z","duration_minutes":30.0,"sources":"nope"}]}"""
+        val (a, b) = Workout.parseList(body)!!
+        assertEquals(listOf("Garmin" to "Garmin", "Apple" to "Apple"), a.devices)
+        assertEquals("Garmin + Apple", a.deviceLabels)
+        assertEquals(listOf("oura" to "oura"), b.devices)
+    }
+
     @Test fun oneBadWorkoutItemDoesNotDropTheRest() {
         val body = """{"workouts":[{"id":"bad"},{"id":"ok","source":"oura","start":"2026-12-17T18:00:00Z","end":"2026-12-17T18:30:00Z","duration_minutes":30.0}]}"""
         assertEquals(listOf("ok"), Workout.parseList(body)!!.map { it.id })

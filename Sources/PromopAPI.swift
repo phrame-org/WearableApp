@@ -96,17 +96,38 @@ struct Workout: Decodable, Identifiable {
     let avgHeartRate: Double?
     let maxHeartRate: Double?
     /// Every device that recorded it, the longest recording first; absent from an older server.
-    let sources: [Device]?
+    let sources: Devices?
 
-    struct Device: Decodable, Hashable {
+    struct Device: Hashable {
         let source: String
         let sourceLabel: String
     }
 
-    /// The devices to name and filter by: `sources`, else the one `source`.
+    /// The `sources` list, read leniently: an entry that is not `{source, source_label}` (or a `sources` that is
+    /// not a list) is left out and never costs the workout itself.
+    struct Devices: Decodable {
+        let list: [Device]
+        init(from decoder: Decoder) throws {
+            struct Entry: Decodable {
+                let device: Device?
+                init(from decoder: Decoder) throws {
+                    let c = try? decoder.container(keyedBy: Keys.self)
+                    let key = (try? c?.decode(String.self, forKey: .source)) ?? ""
+                    let label = (try? c?.decode(String.self, forKey: .sourceLabel)) ?? ""
+                    device = key.isEmpty ? nil : Device(source: key, sourceLabel: label.isEmpty ? key : label)
+                }
+                enum Keys: String, CodingKey { case source, sourceLabel }
+            }
+            let entries = (try? decoder.singleValueContainer().decode([Entry].self)) ?? []
+            list = entries.compactMap(\.device)
+        }
+    }
+
+    /// The devices to name and filter by: `sources` (one entry per device), else the one `source`.
     var devices: [Device] {
-        if let sources, !sources.isEmpty { return sources }
-        return [Device(source: source, sourceLabel: sourceLabel)]
+        var seen = Set<String>()
+        let own = (sources?.list ?? []).filter { seen.insert($0.source).inserted }
+        return own.isEmpty ? [Device(source: source, sourceLabel: sourceLabel)] : own
     }
 
     /// "Garmin + Apple Health".
