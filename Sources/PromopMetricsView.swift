@@ -504,12 +504,12 @@ private struct WorkoutsSection: View {
 
     private var devices: [(key: String, label: String)] {
         var seen: [String: String] = [:]
-        for w in workouts ?? [] where seen[w.source] == nil { seen[w.source] = w.sourceLabel }
+        for w in workouts ?? [] { for d in w.devices where seen[d.source] == nil { seen[d.source] = d.sourceLabel } }
         return seen.map { ($0.key, $0.value) }.sorted { $0.label < $1.label }
     }
 
     private var shown: [Workout] {
-        (workouts ?? []).filter { chosen == nil || $0.source == chosen }
+        (workouts ?? []).filter { w in chosen == nil || w.devices.contains { $0.source == chosen } }
     }
 
     private var days: [(day: Date, items: [Workout])] {
@@ -579,7 +579,7 @@ private struct WorkoutRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(workout.title?.isEmpty == false ? "\(workout.title!) · \(workout.activityLabel)" : workout.activityLabel)
                     .font(.subheadline.weight(.semibold))
-                Text("\(workout.start.formatted(date: .omitted, time: .shortened)) · \(workout.sourceLabel)")
+                Text("\(workout.start.formatted(date: .omitted, time: .shortened)) · \(workout.deviceLabels)")
                     .font(.caption).foregroundColor(.secondary)
                 Text(details).font(.footnote)
             }

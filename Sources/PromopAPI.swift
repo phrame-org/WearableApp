@@ -95,6 +95,22 @@ struct Workout: Decodable, Identifiable {
     let activeEnergyKcal: Double?
     let avgHeartRate: Double?
     let maxHeartRate: Double?
+    /// Every device that recorded it, the longest recording first; absent from an older server.
+    let sources: [Device]?
+
+    struct Device: Decodable, Hashable {
+        let source: String
+        let sourceLabel: String
+    }
+
+    /// The devices to name and filter by: `sources`, else the one `source`.
+    var devices: [Device] {
+        if let sources, !sources.isEmpty { return sources }
+        return [Device(source: source, sourceLabel: sourceLabel)]
+    }
+
+    /// "Garmin + Apple Health".
+    var deviceLabels: String { devices.map(\.sourceLabel).joined(separator: " + ") }
 
     /// Decodes the answer's `workouts` list, reading ISO-8601 times with or without fractional seconds.
     static func decodeList(_ data: Data) throws -> [Workout] {
