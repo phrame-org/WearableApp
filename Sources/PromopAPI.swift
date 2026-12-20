@@ -98,7 +98,12 @@ struct Workout: Decodable, Identifiable {
 
     /// Decodes the answer's `workouts` list, reading ISO-8601 times with or without fractional seconds.
     static func decodeList(_ data: Data) throws -> [Workout] {
-        struct Body: Decodable { let workouts: [Workout] }
+        // One item that cannot be read is skipped, not the whole list (as the Android app does).
+        struct Lenient: Decodable {
+            let item: Workout?
+            init(from decoder: Decoder) throws { item = try? Workout(from: decoder) }
+        }
+        struct Body: Decodable { let workouts: [Lenient] }
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         decoder.dateDecodingStrategy = .custom { d in
@@ -106,7 +111,7 @@ struct Workout: Decodable, Identifiable {
             if let date = ISO8601DateFormatter().date(from: raw) ?? ISO8601DateFormatter.fractionalSeconds.date(from: raw) { return date }
             throw DecodingError.dataCorrupted(.init(codingPath: d.codingPath, debugDescription: "Bad date \(raw)"))
         }
-        return try decoder.decode(Body.self, from: data).workouts
+        return try decoder.decode(Body.self, from: data).workouts.compactMap(\.item)
     }
 }
 

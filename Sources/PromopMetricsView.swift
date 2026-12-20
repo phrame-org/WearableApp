@@ -73,6 +73,7 @@ struct PromopMetricsView: View {
     @State private var selectedKey = "activity"
     @State private var workouts: [Workout]?
     @State private var workoutDevice: String?
+    @State private var workoutsError: String?
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
@@ -90,7 +91,7 @@ struct PromopMetricsView: View {
                         header(summary)
                         let byField = Dictionary(uniqueKeysWithValues: summary.metrics.map { ($0.field, $0) })
                         if currentKey == "workouts" {
-                            WorkoutsSection(workouts: workouts, device: $workoutDevice)
+                            WorkoutsSection(workouts: workouts, error: workoutsError, device: $workoutDevice)
                         }
                         ForEach(shownGroups.filter { $0.key == currentKey && $0.key != "workouts" }, id: \.title) { group in
                             VStack(alignment: .leading, spacing: 8) {
@@ -152,12 +153,24 @@ struct PromopMetricsView: View {
         loading = true; defer { loading = false }
         do { summary = try await PromopAPI.summary(host: model.host); error = nil }
         catch { self.error = error.localizedDescription }
-        // The notes are optional: the server leaves them out when off, and a failure just hides them.
-        // The phone's own token reads them; a server that cannot answer that way is asked with the web session.
-        // Workouts are optional too: an older server has none, which reads as an empty list.
-        workouts = (try? await PromopAPI.workouts(host: model.host)) ?? workouts ?? []
-        if let fresh = await PromopAPI.sectionNotes(host: model.host) { notes = fresh }
+        // The notes and the workouts are optional (the server leaves the notes out when off, an older server has no
+        // workouts) and independent: ask for both at once. A failure of either leaves the tiles alone.
+        // The notes: the phone's own token reads them; a server that cannot answer that way is asked with the web session.
+        async let fetched = Self.fetchWorkouts(host: model.host)
+        async let freshNotes = PromopAPI.sectionNotes(host: model.host)
+        switch await fetched {
+        case .success(let list): workouts = list; workoutsError = nil
+        case .failure(let e):
+            // A refresh that was cancelled (the pull-to-refresh ended, the view went away) is not a failure.
+            if e is CancellationError || (e as? URLError)?.code == .cancelled { break }
+            workoutsError = e.localizedDescription; if workouts == nil { workouts = [] }
+        }
+        if let fresh = await freshNotes { notes = fresh }
         else if let base = AccountAPI.normalized(model.host) { notes = (try? await AccountAPI.sectionNotes(base: base)) ?? [:] }
+    }
+
+    private static func fetchWorkouts(host: String) async -> Result<[Workout], Error> {
+        do { return .success(try await PromopAPI.workouts(host: host)) } catch { return .failure(error) }
     }
 }
 
@@ -482,7 +495,12 @@ private struct SectionTabs: View {
 /// when two or more devices have recorded one.
 private struct WorkoutsSection: View {
     let workouts: [Workout]?
+    let error: String?
     @Binding var device: String?
+
+    /// The chosen device, or nil when a refresh dropped it: an absent device is not a filter, so the list never
+    /// sticks empty behind a picker that is hidden.
+    private var chosen: String? { device.flatMap { d in devices.contains { $0.key == d } ? d : nil } }
 
     private var devices: [(key: String, label: String)] {
         var seen: [String: String] = [:]
@@ -491,7 +509,7 @@ private struct WorkoutsSection: View {
     }
 
     private var shown: [Workout] {
-        (workouts ?? []).filter { device == nil || $0.source == device }
+        (workouts ?? []).filter { chosen == nil || $0.source == chosen }
     }
 
     private var days: [(day: Date, items: [Workout])] {
@@ -504,14 +522,17 @@ private struct WorkoutsSection: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Workouts (90-day)").font(.headline).accessibilityAddTraits(.isHeader)
             if devices.count > 1 {
-                Picker("Device", selection: $device) {
+                Picker("Device", selection: Binding(get: { chosen }, set: { device = $0 })) {
                     Text("All devices").tag(String?.none)
                     ForEach(devices, id: \.key) { Text($0.label).tag(String?.some($0.key)) }
                 }.pickerStyle(.menu)
             }
+            if let error {
+                Text("Could not load workouts: \(error)").font(.footnote).foregroundColor(.red)
+            }
             if workouts == nil {
                 ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
-            } else if shown.isEmpty {
+            } else if shown.isEmpty && error == nil {
                 Text("No workouts recorded yet. Activities your devices record show here after they sync.")
                     .font(.footnote).foregroundColor(.secondary)
             }

@@ -34,7 +34,10 @@ Settings > Health > Data Access & Devices. The app never writes to Apple Health.
 **Health Connect data on Android, only if you allow it.** When you grant access in the Health Connect
 permission screen, the app reads only the types you approve: steps, resting heart rate, heart rate
 variability, blood oxygen, respiratory rate, VO2 max, floors climbed, active calories, weight, sleep
-and exercise sessions. You can also allow it to read in the background so new data is sent without
+and exercise sessions. For each exercise session it also sends the activity type, the title the
+recording app gave it (which may be text you or that app wrote), its times, and, if you allow
+Distance and Heart rate, its distance and its average and highest heart rate. Distance and Heart
+rate are optional: if you decline them, workouts are sent without those figures. You can also allow it to read in the background so new data is sent without
 opening the app. You can change or remove any permission at any time in Health Connect or in
 Android Settings > Apps > PHRAME Wearable Analytics. The app never writes to Health Connect. Health
 Connect data is used only to provide the health features described here and is not shared with

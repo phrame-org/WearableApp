@@ -1,5 +1,6 @@
 package org.phrame.promop
 
+import kotlin.math.roundToInt
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.LocalContext
@@ -52,8 +53,8 @@ fun WearablesScreen(vm: AppViewModel) {
         var picked by remember { mutableStateOf<Spec?>(null) }
         val tab = selected.coerceIn(0, sections.lastIndex)
         Column(Modifier.padding(pad).fillMaxSize()) {
-            // Short titles, so all of them fit without scrolling.
-            TabRow(selectedTabIndex = tab) {
+            // Short titles; a scrolling row so six tabs still read at 360dp or with a large system font.
+            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
                 sections.forEachIndexed { i, section ->
                     Tab(selected = i == tab, onClick = { selected = i },
                         text = { Text(section.title, maxLines = 1, style = MaterialTheme.typography.labelLarge) })
@@ -75,7 +76,7 @@ fun WearablesScreen(vm: AppViewModel) {
                     }
                 }
                 if (sections[tab].key == WORKOUTS_KEY) {
-                    if (vm.summary != null) workoutItems(vm.workouts)
+                    if (vm.summary != null) workoutItems(vm.workouts, vm.workoutsError)
                     return@LazyColumn
                 }
                 item {
@@ -101,23 +102,28 @@ fun WearablesScreen(vm: AppViewModel) {
 
 /** The recorded activities from each device, a day at a time, newest first, with a device filter when there are several. */
 @OptIn(ExperimentalLayoutApi::class)
-private fun androidx.compose.foundation.lazy.LazyListScope.workoutItems(all: List<Workout>) {
+private fun androidx.compose.foundation.lazy.LazyListScope.workoutItems(workouts: List<Workout>, error: String) {
     item {
-        var device by rememberSaveable { mutableStateOf<String?>(null) }
+        var picked by rememberSaveable { mutableStateOf<String?>(null) }
+        val all = remember(workouts) { workouts.sortedByDescending { it.start } }
         val devices = all.map { it.source to it.sourceLabel }.distinct()
+        // A device that is no longer in the list (a refresh dropped it) is not a filter: show everything.
+        val device = picked?.takeIf { p -> devices.any { it.first == p } }
         val shown = all.filter { device == null || it.source == device }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Workouts (last 90 days)", style = MaterialTheme.typography.titleMedium)
             if (devices.size > 1) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(device == null, { device = null }, { Text("All devices") })
+                    FilterChip(device == null, { picked = null }, { Text("All devices") })
                     devices.forEach { (key, label) ->
-                        FilterChip(device == key, { device = key }, { Text(label) },
+                        FilterChip(device == key, { picked = key }, { Text(label) },
                             leadingIcon = { Box(Modifier.size(8.dp).background(sourceColor(key), CircleShape)) })
                     }
                 }
             }
-            if (shown.isEmpty()) Text("No workouts recorded yet. Activities from your devices appear here after they sync.",
+            if (error.isNotEmpty()) Text("Could not load workouts: $error", color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall)
+            if (shown.isEmpty() && error.isEmpty()) Text("No workouts recorded yet. Activities from your devices appear here after they sync.",
                 style = MaterialTheme.typography.bodyMedium)
             shown.groupBy { workoutDay(it) }.forEach { (day, list) ->
                 Text(dayLabel(day), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
@@ -137,7 +143,7 @@ private fun WorkoutRow(w: Workout) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).background(sourceColor(w.source), CircleShape))
-                Text(w.title ?: w.activityLabel, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1)
+                Text(workoutHeading(w), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1)
                 Text(time, style = MaterialTheme.typography.labelSmall)
             }
             Text(workoutDetail(w), style = MaterialTheme.typography.bodySmall)
@@ -145,14 +151,17 @@ private fun WorkoutRow(w: Workout) {
     }
 }
 
-/** "Garmin · 45 min · 8.2 km · 520 kcal · avg 142 bpm", leaving out what the device did not record. */
+/** The row's heading as on iOS: "Morning run · Running", or just the activity when there is no title. */
+fun workoutHeading(w: Workout): String = w.title?.let { "$it · ${w.activityLabel}" } ?: w.activityLabel
+
+/** "Garmin · 45 min · 8.20 km · 520 kcal · avg 142 bpm", leaving out what the device did not record. Rounded, not cut off, as on iOS. */
 fun workoutDetail(w: Workout): String = listOfNotNull(
     w.sourceLabel,
-    "${w.durationMinutes.toInt()} min",
-    w.distanceKm?.let { "%.1f km".format(it) },
-    w.activeEnergyKcal?.let { "${it.toInt()} kcal" },
-    w.avgHeartRate?.let { "avg ${it.toInt()} bpm" },
-    w.maxHeartRate?.let { "max ${it.toInt()} bpm" },
+    "${w.durationMinutes.roundToInt()} min",
+    w.distanceKm?.let { "%.2f km".format(it) },
+    w.activeEnergyKcal?.let { "${it.roundToInt()} kcal" },
+    w.avgHeartRate?.let { "avg ${it.roundToInt()} bpm" },
+    w.maxHeartRate?.let { "max ${it.roundToInt()} bpm" },
 ).joinToString(" · ")
 
 @Composable

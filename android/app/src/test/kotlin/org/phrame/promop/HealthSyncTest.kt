@@ -116,4 +116,11 @@ class HealthSyncTest {
         assertTrue(e is ApiException)
         assertEquals(0, server.requestCount)
     }
+
+    @Test fun everyExerciseTypeHasANameAndUnknownOnesKeepHealthConnectsOwn() {
+        assertEquals("running", exerciseTypeName(androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_RUNNING))
+        assertEquals("other", exerciseTypeName(androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT))
+        assertEquals("badminton", exerciseTypeName(androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_BADMINTON))
+        assertEquals("other", exerciseTypeName(-1))
+    }
 }
