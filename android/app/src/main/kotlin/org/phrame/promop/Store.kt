@@ -13,6 +13,8 @@ interface Store {
     var refreshToken: String?
     var onboarded: Boolean
     var cookies: String?
+    /** Whether the optional Distance and Heart rate permissions have been asked for once (kept across sign-outs: it is about this phone). */
+    var askedOptionalPermissions: Boolean
     fun clearAccount()
 }
 
@@ -25,6 +27,7 @@ class MemoryStore : Store {
     override var refreshToken: String? = null
     override var onboarded = false
     override var cookies: String? = null
+    override var askedOptionalPermissions = false
     override fun clearAccount() {
         email = null; personId = null; userId = null; accessToken = null; refreshToken = null
         cookies = null; onboarded = false
@@ -51,6 +54,9 @@ class PrefsStore(context: Context) : Store {
         get() = p.getBoolean("onboarded", false)
         set(v) = p.edit().putBoolean("onboarded", v).apply()
     override var cookies get() = str("cookies"); set(v) = put("cookies", v)
+    override var askedOptionalPermissions: Boolean
+        get() = p.getBoolean("askedOptionalPermissions", false)
+        set(v) = p.edit().putBoolean("askedOptionalPermissions", v).apply()
     override fun clearAccount() {
         p.edit().remove("email").remove("personId").remove("userId").remove("accessToken")
             .remove("refreshToken").remove("cookies").putBoolean("onboarded", false).apply()

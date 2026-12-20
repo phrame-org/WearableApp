@@ -115,8 +115,8 @@ name/email).
 |---|---|---|---|
 | Personal info | Name | Yes, with the user's organisation | |
 | Personal info | Email address | Yes, with the user's organisation | Never sent to Anthropic |
-| Health and fitness | Health info | Yes, with the user's organisation | Sleep, heart rate, HRV, SpO2, respiratory rate, VO2 max |
-| Health and fitness | Fitness info | Yes, with the user's organisation | Steps, floors, calories, exercise |
+| Health and fitness | Health info | Yes, with the user's organisation | Sleep, heart rate (including a workout's average and highest heart rate), HRV, SpO2, respiratory rate, VO2 max |
+| Health and fitness | Fitness info | Yes, with the user's organisation | Steps, floors, calories, exercise, and each workout's type, title, times, distance and energy |
 | Health and fitness | Weight (Health info) | Yes, with the user's organisation | |
 
 Answer the security questions: data **encrypted in transit** (HTTPS): Yes. **Users can request
@@ -135,7 +135,9 @@ their trends and to send them to the organisation they joined.
 | READ_STEPS | Daily step count tile and chart. |
 | READ_FLOORS_CLIMBED | Daily activity tile and chart. |
 | READ_ACTIVE_CALORIES_BURNED | Daily activity tile and chart. |
-| READ_EXERCISE | Exercise minutes and workouts in the activity section. |
+| READ_EXERCISE | Exercise minutes and the Workouts tab: each session's type, title and times. |
+| READ_DISTANCE (optional) | Distance of each workout in the Workouts tab. Optional: workouts are listed without it if declined. |
+| READ_HEART_RATE (optional) | Average and highest heart rate of each workout in the Workouts tab. Optional: workouts are listed without it if declined. |
 | READ_SLEEP | Sleep duration and stages tile and chart. |
 | READ_RESTING_HEART_RATE | Heart section tile and trend. |
 | READ_HEART_RATE_VARIABILITY | Heart section tile and trend. |

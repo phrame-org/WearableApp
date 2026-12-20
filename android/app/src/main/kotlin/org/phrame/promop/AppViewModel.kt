@@ -3,6 +3,8 @@ package org.phrame.promop
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +37,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var summary by mutableStateOf<Summary?>(null); private set
     var notes by mutableStateOf<Map<String, Note>>(emptyMap()); private set
     var workouts by mutableStateOf<List<Workout>>(emptyList()); private set
+    var workoutsError by mutableStateOf(""); private set
     var loadError by mutableStateOf(""); private set
     var loading by mutableStateOf(false); private set
 
@@ -209,12 +212,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 if (store.userId == null) api.redeem(base, api.makeCode(base))
                 summary = api.summary(base)
-                // The activity list is extra: a failure leaves the tiles alone.
-                workouts = try { api.workouts(base) } catch (_: ApiException) { workouts }
-                store.personId?.let { id -> notes = try { api.notes(base, id) } catch (_: ApiException) { emptyMap() } }
+                // The activity list and the notes are extras: a failure of either leaves the tiles alone,
+                // and the two are asked for together, not one after the other.
+                coroutineScope {
+                    val w = async { try { api.workouts(base) to "" } catch (e: ApiException) { workouts to e.message.orEmpty() } }
+                    val n = async { store.personId?.let { id -> try { api.notes(base, id) } catch (_: ApiException) { emptyMap() } } }
+                    val (list, err) = w.await()
+                    workouts = list; workoutsError = err
+                    n.await()?.let { notes = it }
+                }
             } catch (e: ApiException) { loadError = e.message.orEmpty() } finally { loading = false }
         }
     }
+
+    /** Whether to show the Health Connect permission sheet: a core permission is missing, or the optional
+     *  Distance and Heart rate ones are and have not been asked for yet. Asking is remembered, so a refusal sticks. */
+    suspend fun needsHealthPermissionSheet(): Boolean {
+        if (!healthConnect.hasAllPermissions()) return true
+        if (store.askedOptionalPermissions || !healthConnect.optionalMissing()) return false
+        return true
+    }
+
+    fun healthPermissionsAsked() { store.askedOptionalPermissions = true }
 
     /** Reads the last 30 days from Health Connect and sends them to this phone's record. */
     fun syncHealth() {
@@ -252,7 +271,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 api.deleteAccount(base)
                 HealthSyncWorker.cancel(getApplication())
-                summary = null; workouts = emptyList(); notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
+                summary = null; workouts = emptyList(); workoutsError = ""; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
                 email = ""
             } catch (e: ApiException) { error = e.message.orEmpty() } finally { working = false }
         }
@@ -263,7 +282,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             HealthSyncWorker.cancel(getApplication())
             api.signOut(base)
-            summary = null; workouts = emptyList(); notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
+            summary = null; workouts = emptyList(); workoutsError = ""; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
         }
     }
 }

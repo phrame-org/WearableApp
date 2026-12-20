@@ -41,6 +41,9 @@ class HealthConnect(private val context: Context) {
 
     suspend fun hasAllPermissions() = client.permissionController.getGrantedPermissions().containsAll(PERMISSIONS)
 
+    /** Whether Distance or Heart rate is still not allowed (they are optional: workouts go without them). */
+    suspend fun optionalMissing() = !client.permissionController.getGrantedPermissions().containsAll(OPTIONAL_PERMISSIONS)
+
     class Result(val records: List<HcRecord>, val sleep: List<HcSleep>, val workouts: List<HcWorkout>)
 
     suspend fun read(days: Long = 30, now: Instant = Instant.now()): Result {
@@ -74,27 +77,67 @@ class HealthConnect(private val context: Context) {
         val workouts = mutableListOf<HcWorkout>()
         val sessions = mutableListOf<ExerciseSessionRecord>()
         each(ExerciseSessionRecord::class) { sessions += it }
+        // Read once: a figure whose permission is not given is skipped, not tried and failed per session.
+        val granted = client.permissionController.getGrantedPermissions()
+        val canEnergy = HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in granted
+        val canDistance = HealthPermission.getReadPermission(DistanceRecord::class) in granted
+        val canHeart = HealthPermission.getReadPermission(HeartRateRecord::class) in granted
         for (x in sessions) {
             val origin = x.metadata.dataOrigin
-            // What the session held, as the same app recorded it. Each read stands alone: distance and
-            // heart rate need their own permissions, which the patient may not have given.
-            val energy = aggregateOf(x, origin, ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
-            val distance = aggregateOf(x, origin, DistanceRecord.DISTANCE_TOTAL)
-            val avgHr = aggregateOf(x, origin, HeartRateRecord.BPM_AVG)
-            val maxHr = aggregateOf(x, origin, HeartRateRecord.BPM_MAX)
+            val figures = sessionFigures(x, origin, canEnergy, canDistance, canHeart)
             workouts += HcWorkout(x.metadata.id, x.startTime, x.endTime, x.startZoneOffset, origin.packageName,
                 type = exerciseTypeName(x.exerciseType), title = x.title?.takeIf { it.isNotBlank() },
-                distanceMeters = distance?.inMeters, activeEnergyKcal = energy?.inKilocalories,
-                averageHeartRate = avgHr?.toDouble(), maxHeartRate = maxHr?.toDouble())
+                distanceMeters = figures.distanceMeters, activeEnergyKcal = figures.energyKcal,
+                averageHeartRate = figures.avgHr, maxHeartRate = figures.maxHr)
         }
         return Result(rec, sleep, workouts)
     }
 
-    /** One aggregate over a session by the app that wrote it; null when there is none or it may not be read. */
-    private suspend fun <T : Any> aggregateOf(x: ExerciseSessionRecord, origin: DataOrigin,
-                                               metric: AggregateMetric<T>): T? = try {
-        client.aggregate(AggregateRequest(setOf(metric), TimeRangeFilter.between(x.startTime, x.endTime), setOf(origin)))[metric]
-    } catch (_: Exception) { null }
+    private class Figures(val energyKcal: Double?, val distanceMeters: Double?, val avgHr: Double?, val maxHr: Double?)
+
+    /**
+     * What one session held: its energy, distance and heart rate in a single read as the app that wrote the
+     * session recorded them, then, for distance and heart rate the session's own app did not write (a watch app
+     * often writes them, the phone's exercise app the session), one more read over every app.
+     */
+    private suspend fun sessionFigures(x: ExerciseSessionRecord, origin: DataOrigin,
+                                       canEnergy: Boolean, canDistance: Boolean, canHeart: Boolean): Figures {
+        val range = TimeRangeFilter.between(x.startTime, x.endTime)
+        val own = aggregate(buildSet {
+            if (canEnergy) add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
+            if (canDistance) add(DistanceRecord.DISTANCE_TOTAL)
+            if (canHeart) { add(HeartRateRecord.BPM_AVG); add(HeartRateRecord.BPM_MAX) }
+        }, range, setOf(origin))
+        var distance = own?.get(DistanceRecord.DISTANCE_TOTAL)
+        var avg = own?.get(HeartRateRecord.BPM_AVG)
+        var max = own?.get(HeartRateRecord.BPM_MAX)
+        val missing = buildSet {
+            if (canDistance && distance == null) add(DistanceRecord.DISTANCE_TOTAL)
+            if (canHeart && avg == null) { add(HeartRateRecord.BPM_AVG); add(HeartRateRecord.BPM_MAX) }
+        }
+        if (missing.isNotEmpty()) {
+            val any = aggregate(missing, range, emptySet())
+            distance = distance ?: any?.get(DistanceRecord.DISTANCE_TOTAL)
+            avg = avg ?: any?.get(HeartRateRecord.BPM_AVG)
+            max = max ?: any?.get(HeartRateRecord.BPM_MAX)
+        }
+        return Figures(own?.get(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)?.inKilocalories,
+            distance?.inMeters, avg?.toDouble(), max?.toDouble())
+    }
+
+    /** One aggregate read; null when there is nothing to read or Health Connect cannot answer. A cancelled coroutine stays cancelled. */
+    private suspend fun aggregate(metrics: Set<AggregateMetric<*>>, range: TimeRangeFilter,
+                                  origins: Set<DataOrigin>): androidx.health.connect.client.aggregate.AggregationResult? {
+        if (metrics.isEmpty()) return null
+        return try {
+            client.aggregate(AggregateRequest(metrics, range, origins))
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (_: SecurityException) { null
+        } catch (_: android.os.RemoteException) { null
+        } catch (_: java.io.IOException) { null
+        } catch (_: IllegalStateException) { null }
+    }
 
     companion object {
         /** Asked for, but not needed: a workout is sent without its distance or heart rate when they are refused. */
@@ -131,5 +174,8 @@ fun exerciseTypeName(type: Int): String = when (type) {
     ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING -> "stair_climbing"
     ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS -> "calisthenics"
     ExerciseSessionRecord.EXERCISE_TYPE_STRETCHING -> "stretching"
-    else -> "other"
+    ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT -> "other"
+    // Anything else keeps Health Connect's own name ("badminton", "martial_arts", "kayaking"): the server's slug
+    // reads it as it is, so a sport this list has not named is not lost to "other".
+    else -> ExerciseSessionRecord.EXERCISE_TYPE_INT_TO_STRING_MAP[type]?.takeIf { it.isNotBlank() } ?: "other"
 }

@@ -307,4 +307,24 @@ class PromopApiTest {
     @Test fun tabTitlesAreShortAndWorkoutsFollowsActivity() {
         assertEquals(listOf("Activity", "Workouts", "Sleep", "Body", "Heart", "Gait"), SECTIONS.map { it.title })
     }
+
+    @Test fun aWorkoutIsRoundedNotCutOffAndNamedLikeOnIos() {
+        val w = Workout("x", "garmin", "Garmin", "Running", "Morning run", java.time.Instant.parse("2026-12-18T07:00:00Z"),
+            java.time.Instant.parse("2026-12-18T07:46:00Z"), 45.9, null, 519.6, 141.9, 171.4)
+        assertEquals("Garmin · 46 min · 520 kcal · avg 142 bpm · max 171 bpm", workoutDetail(w))
+        assertEquals("Morning run · Running", workoutHeading(w))
+        assertEquals("Running", workoutHeading(w.copy(title = null)))
+    }
+
+    @Test fun oneBadWorkoutItemDoesNotDropTheRest() {
+        val body = """{"workouts":[{"id":"bad"},{"id":"ok","source":"oura","start":"2026-12-17T18:00:00Z","end":"2026-12-17T18:30:00Z","duration_minutes":30.0}]}"""
+        assertEquals(listOf("ok"), Workout.parseList(body)!!.map { it.id })
+    }
+
+    @Test fun theOptionalPermissionsAreAskedOnceAndRememberedPerPhone() {
+        assertFalse(store.askedOptionalPermissions)
+        store.askedOptionalPermissions = true
+        store.clearAccount()
+        assertTrue(store.askedOptionalPermissions)
+    }
 }

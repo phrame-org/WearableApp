@@ -23,4 +23,19 @@ final class WorkoutsTests: XCTestCase {
         XCTAssertNil(list[1].avgHeartRate)
         XCTAssertEqual(list[1].durationMinutes, 30)
     }
+
+    func testOneUnreadableItemDoesNotDropTheRest() throws {
+        let json = """
+        {"workouts": [
+          {"id": "bad"},
+          {"id": "ok", "source": "oura", "source_label": "Oura", "activity_type": "yoga", "activity_label": "Yoga",
+           "title": null, "start": "2026-12-17T18:00:00Z", "end": "2026-12-17T18:30:00Z", "duration_minutes": 30,
+           "distance_km": null, "active_energy_kcal": null, "avg_heart_rate": null, "max_heart_rate": null}]}
+        """.data(using: .utf8)!
+        XCTAssertEqual(try Workout.decodeList(json).map(\.id), ["ok"])
+    }
+
+    func testABodyThatIsNotAWorkoutsListStillThrows() {
+        XCTAssertThrowsError(try Workout.decodeList(Data("{}".utf8)))
+    }
 }

@@ -177,7 +177,10 @@ fun HealthConnectCard(vm: AppViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val ask = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()
-    ) { granted -> if (granted.containsAll(HealthConnect.PERMISSIONS)) vm.syncHealth() else vm.healthPermissionDenied() }
+    ) { granted ->
+        vm.healthPermissionsAsked()
+        if (granted.containsAll(HealthConnect.PERMISSIONS)) vm.syncHealth() else vm.healthPermissionDenied()
+    }
     val scope = rememberCoroutineScope()
     Card {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -189,7 +192,9 @@ fun HealthConnectCard(vm: AppViewModel) {
                     Button(enabled = vm.health != HealthState.SYNCING, onClick = {
                         scope.launch {
                             val hc = HealthConnect(context)
-                            if (hc.hasAllPermissions()) vm.syncHealth() else ask.launch(hc.toRequest)
+                            // Also for someone who allowed the core reads before Distance and Heart rate existed:
+                            // asked once, then left alone if refused.
+                            if (vm.needsHealthPermissionSheet()) ask.launch(hc.toRequest) else vm.syncHealth()
                         }
                     }) { Text(if (vm.health == HealthState.SYNCING) "Syncing…" else "Sync Health Connect") }
                 }
