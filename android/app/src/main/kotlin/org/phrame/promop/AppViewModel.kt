@@ -215,8 +215,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // The activity list and the notes are extras: a failure of either leaves the tiles alone,
                 // and the two are asked for together, not one after the other.
                 coroutineScope {
-                    val w = async { try { api.workouts(base) to "" } catch (e: ApiException) { workouts to e.message.orEmpty() } }
-                    val n = async { store.personId?.let { id -> try { api.notes(base, id) } catch (_: ApiException) { emptyMap() } } }
+                    // Each side catches its own failure (never a cancellation), so one cannot cancel the other.
+                    val w = async {
+                        try { api.workouts(base) to "" }
+                        catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }
+                        catch (e: Exception) { workouts to (e.message ?: "Could not load workouts.") }
+                    }
+                    val n = async {
+                        store.personId?.let { id ->
+                            try { api.notes(base, id) }
+                            catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }
+                            catch (_: Exception) { emptyMap() }
+                        }
+                    }
                     val (list, err) = w.await()
                     workouts = list; workoutsError = err
                     n.await()?.let { notes = it }
@@ -227,13 +238,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Whether to show the Health Connect permission sheet: a core permission is missing, or the optional
      *  Distance and Heart rate ones are and have not been asked for yet. Asking is remembered, so a refusal sticks. */
-    suspend fun needsHealthPermissionSheet(): Boolean {
-        if (!healthConnect.hasAllPermissions()) return true
-        if (store.askedOptionalPermissions || !healthConnect.optionalMissing()) return false
-        return true
-    }
+    suspend fun needsHealthPermissionSheet(): Boolean =
+        needsPermissionSheet(healthConnect.hasAllPermissions(), healthConnect.optionalMissing(), store.askedOptionalPermissions)
 
-    fun healthPermissionsAsked() { store.askedOptionalPermissions = true }
+    /** After the sheet is closed, by any answer (even Back): what is granted now decides, not the sheet's result. */
+    suspend fun healthPermissionSheetClosed() {
+        store.askedOptionalPermissions = true
+        if (healthConnect.hasAllPermissions()) syncHealth() else healthPermissionDenied()
+    }
 
     /** Reads the last 30 days from Health Connect and sends them to this phone's record. */
     fun syncHealth() {

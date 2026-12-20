@@ -160,7 +160,10 @@ struct PromopMetricsView: View {
         async let freshNotes = PromopAPI.sectionNotes(host: model.host)
         switch await fetched {
         case .success(let list): workouts = list; workoutsError = nil
-        case .failure(let e): workoutsError = e.localizedDescription; if workouts == nil { workouts = [] }
+        case .failure(let e):
+            // A refresh that was cancelled (the pull-to-refresh ended, the view went away) is not a failure.
+            if e is CancellationError || (e as? URLError)?.code == .cancelled { break }
+            workoutsError = e.localizedDescription; if workouts == nil { workouts = [] }
         }
         if let fresh = await freshNotes { notes = fresh }
         else if let base = AccountAPI.normalized(model.host) { notes = (try? await AccountAPI.sectionNotes(base: base)) ?? [:] }

@@ -175,13 +175,10 @@ internal fun ConsentScreen(vm: AppViewModel, service: Service, url: String, cook
 @Composable
 fun HealthConnectCard(vm: AppViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     val ask = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()
-    ) { granted ->
-        vm.healthPermissionsAsked()
-        if (granted.containsAll(HealthConnect.PERMISSIONS)) vm.syncHealth() else vm.healthPermissionDenied()
-    }
-    val scope = rememberCoroutineScope()
+    ) { _ -> scope.launch { vm.healthPermissionSheetClosed() } }
     Card {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Health Connect (backup)", style = MaterialTheme.typography.titleMedium)

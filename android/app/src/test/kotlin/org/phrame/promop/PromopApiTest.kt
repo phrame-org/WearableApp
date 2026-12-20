@@ -294,7 +294,7 @@ class PromopApiTest {
         assertEquals("Morning run", list[0].title)
         assertEquals(8.2, list[0].distanceKm!!, 0.0)
         assertNull(list[1].title); assertNull(list[1].distanceKm); assertNull(list[1].avgHeartRate)
-        assertEquals("Garmin · 45 min · 8.2 km · 520 kcal · avg 142 bpm · max 171 bpm", workoutDetail(list[0]))
+        assertEquals("Garmin · 45 min · 8.20 km · 520 kcal · avg 142 bpm · max 171 bpm", workoutDetail(list[0]))
         assertEquals("Oura · 30 min", workoutDetail(list[1]))
     }
 
@@ -326,5 +326,12 @@ class PromopApiTest {
         store.askedOptionalPermissions = true
         store.clearAccount()
         assertTrue(store.askedOptionalPermissions)
+    }
+
+    @Test fun thePermissionSheetShowsForMissingCoreOrForUnaskedOptional() {
+        assertTrue(needsPermissionSheet(coreGranted = false, optionalMissing = false, askedOptional = true))
+        assertTrue(needsPermissionSheet(coreGranted = true, optionalMissing = true, askedOptional = false))
+        assertFalse(needsPermissionSheet(coreGranted = true, optionalMissing = true, askedOptional = true))
+        assertFalse(needsPermissionSheet(coreGranted = true, optionalMissing = false, askedOptional = false))
     }
 }

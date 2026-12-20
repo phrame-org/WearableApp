@@ -179,3 +179,8 @@ fun exerciseTypeName(type: Int): String = when (type) {
     // reads it as it is, so a sport this list has not named is not lost to "other".
     else -> ExerciseSessionRecord.EXERCISE_TYPE_INT_TO_STRING_MAP[type]?.takeIf { it.isNotBlank() } ?: "other"
 }
+
+/** Whether to show the Health Connect permission sheet: a core permission is missing, or Distance/Heart rate are
+ *  missing and have not been asked for yet (a refusal is remembered, so it is asked once). */
+fun needsPermissionSheet(coreGranted: Boolean, optionalMissing: Boolean, askedOptional: Boolean): Boolean =
+    !coreGranted || (optionalMissing && !askedOptional)

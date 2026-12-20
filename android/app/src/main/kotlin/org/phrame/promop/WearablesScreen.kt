@@ -105,7 +105,7 @@ fun WearablesScreen(vm: AppViewModel) {
 private fun androidx.compose.foundation.lazy.LazyListScope.workoutItems(workouts: List<Workout>, error: String) {
     item {
         var picked by rememberSaveable { mutableStateOf<String?>(null) }
-        val all = workouts.sortedByDescending { it.start }
+        val all = remember(workouts) { workouts.sortedByDescending { it.start } }
         val devices = all.map { it.source to it.sourceLabel }.distinct()
         // A device that is no longer in the list (a refresh dropped it) is not a filter: show everything.
         val device = picked?.takeIf { p -> devices.any { it.first == p } }
@@ -154,11 +154,11 @@ private fun WorkoutRow(w: Workout) {
 /** The row's heading as on iOS: "Morning run · Running", or just the activity when there is no title. */
 fun workoutHeading(w: Workout): String = w.title?.let { "$it · ${w.activityLabel}" } ?: w.activityLabel
 
-/** "Garmin · 45 min · 8.2 km · 520 kcal · avg 142 bpm", leaving out what the device did not record. Rounded, not cut off, as on iOS. */
+/** "Garmin · 45 min · 8.20 km · 520 kcal · avg 142 bpm", leaving out what the device did not record. Rounded, not cut off, as on iOS. */
 fun workoutDetail(w: Workout): String = listOfNotNull(
     w.sourceLabel,
     "${w.durationMinutes.roundToInt()} min",
-    w.distanceKm?.let { "%.1f km".format(it) },
+    w.distanceKm?.let { "%.2f km".format(it) },
     w.activeEnergyKcal?.let { "${it.roundToInt()} kcal" },
     w.avgHeartRate?.let { "avg ${it.roundToInt()} bpm" },
     w.maxHeartRate?.let { "max ${it.roundToInt()} bpm" },
