@@ -65,7 +65,7 @@ class Section(val key: String?, val title: String, val specs: List<Spec>)
 
 /** The tiles, grouped as on the web Wearables tab. `key` ties a group to Promop's written note. */
 val SECTIONS = listOf(
-    Section("activity", "Activity & Energy", listOf(
+    Section("activity", "Activity", listOf(
         Spec("median_daily_steps_30d", "Daily steps", "steps", 0),
         Spec("workout_minutes_per_day_30d", "Workout minutes", "min per workout day", 0),
         Spec("distance_km_per_day_30d", "Distance", "km/day", 2),
@@ -74,6 +74,7 @@ val SECTIONS = listOf(
         Spec("basal_energy_per_day_30d", "Basal energy", "kcal/day", 0),
         Spec("total_energy_per_day_30d", "Total energy", "kcal/day", 0),
         Spec("sedentary_hours_per_day_30d", "Sedentary time", "hrs/day", 1))),
+    Section(WORKOUTS_KEY, "Workouts", emptyList()),
     Section("sleep", "Sleep", listOf(
         Spec("sleep_duration_hours_avg_30d", "Avg sleep duration", "hrs", 1),
         Spec("deep_sleep_hours_avg_30d", "Avg deep sleep", "hrs", 1),
@@ -89,7 +90,7 @@ val SECTIONS = listOf(
         Spec("body_water_pct_avg_30d", "Body water", "%", 1),
         Spec("muscle_mass_kg_avg_30d", "Muscle mass", "kg", 1),
         Spec("bone_mass_kg_avg_30d", "Bone mass", "kg", 1))),
-    Section("cardiovascular", "Heart & Breathing", listOf(
+    Section("cardiovascular", "Heart", listOf(
         Spec("resting_heart_rate_avg_30d", "Resting heart rate", "bpm", 0),
         Spec("heart_rate_max_avg_30d", "Avg daily max heart rate", "bpm", 1),
         Spec("heart_rate_min_avg_30d", "Avg daily min heart rate", "bpm", 1),
@@ -102,7 +103,7 @@ val SECTIONS = listOf(
         Spec("oxygen_saturation_avg_30d", "Avg SpO₂", "%", 1),
         Spec("respiratory_rate_avg_30d", "Respiratory rate", "breaths/min", 1),
         Spec("vo2_max_avg_30d", "VO₂ max", "mL/kg/min", 1))),
-    Section("gait-mobility", "Gait & Mobility", listOf(
+    Section("gait-mobility", "Gait", listOf(
         Spec("walking_speed_avg_30d", "Walking speed", "km/hr", 2),
         Spec("walking_step_length_avg_30d", "Step length", "cm", 1),
         Spec("walking_double_support_pct_avg_30d", "Double support", "%", 1),
@@ -117,4 +118,33 @@ fun Metric?.display(digits: Int): String? {
     this ?: return null
     number?.let { return "%.${digits}f".format(it) }
     return text?.let { if (it == "insufficient_data") "Not enough data" else it.replace('_', ' ').replaceFirstChar(Char::uppercase) }
+}
+
+/** The Workouts tab has no tiles: it lists the recorded activities. */
+const val WORKOUTS_KEY = "workouts"
+
+/** One recorded activity from one device. */
+data class Workout(val id: String, val source: String, val sourceLabel: String, val activityLabel: String,
+                   val title: String?, val start: java.time.Instant, val end: java.time.Instant,
+                   val durationMinutes: Double, val distanceKm: Double?, val activeEnergyKcal: Double?,
+                   val avgHeartRate: Double?, val maxHeartRate: Double?) {
+    companion object {
+        /** The newest-first list from `{"workouts": [...]}`; items that cannot be read are skipped, null if the body is not that. */
+        fun parseList(body: String): List<Workout>? = try {
+            val arr = JSONObject(body).getJSONArray("workouts")
+            (0 until arr.length()).mapNotNull { i ->
+                runCatching {
+                    val o = arr.getJSONObject(i)
+                    fun num(k: String) = if (o.isNull(k)) null else o.optDouble(k).takeIf { !it.isNaN() }
+                    Workout(o.getString("id"), o.getString("source"),
+                        o.optString("source_label").ifEmpty { o.getString("source") },
+                        o.optString("activity_label").ifEmpty { o.optString("activity_type", "Workout") },
+                        if (o.isNull("title")) null else o.optString("title").ifBlank { null },
+                        java.time.Instant.parse(o.getString("start")), java.time.Instant.parse(o.getString("end")),
+                        o.getDouble("duration_minutes"), num("distance_km"), num("active_energy_kcal"),
+                        num("avg_heart_rate"), num("max_heart_rate"))
+                }.getOrNull()
+            }
+        } catch (_: Exception) { null }
+    }
 }

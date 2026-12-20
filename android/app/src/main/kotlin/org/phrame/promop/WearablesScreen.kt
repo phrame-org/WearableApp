@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 
 /** The Wearables tab on a phone: written notes and recommendations, then each 30-day tile. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WearablesScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { if (vm.summary == null) vm.load() }
@@ -52,9 +52,11 @@ fun WearablesScreen(vm: AppViewModel) {
         var picked by remember { mutableStateOf<Spec?>(null) }
         val tab = selected.coerceIn(0, sections.lastIndex)
         Column(Modifier.padding(pad).fillMaxSize()) {
-            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
+            // Short titles, so all of them fit without scrolling.
+            TabRow(selectedTabIndex = tab) {
                 sections.forEachIndexed { i, section ->
-                    Tab(selected = i == tab, onClick = { selected = i }, text = { Text(section.title, maxLines = 1) })
+                    Tab(selected = i == tab, onClick = { selected = i },
+                        text = { Text(section.title, maxLines = 1, style = MaterialTheme.typography.labelLarge) })
                 }
             }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
@@ -71,6 +73,10 @@ fun WearablesScreen(vm: AppViewModel) {
                                 Modifier.padding(top = 8.dp))
                         }
                     }
+                }
+                if (sections[tab].key == WORKOUTS_KEY) {
+                    if (vm.summary != null) workoutItems(vm.workouts)
+                    return@LazyColumn
                 }
                 item {
                     val summary = vm.summary ?: return@item
@@ -92,6 +98,62 @@ fun WearablesScreen(vm: AppViewModel) {
         picked?.let { spec -> MetricDetail(spec, vm.summary?.metrics?.get(spec.field)) { picked = null } }
     }
 }
+
+/** The recorded activities from each device, a day at a time, newest first, with a device filter when there are several. */
+@OptIn(ExperimentalLayoutApi::class)
+private fun androidx.compose.foundation.lazy.LazyListScope.workoutItems(all: List<Workout>) {
+    item {
+        var device by rememberSaveable { mutableStateOf<String?>(null) }
+        val devices = all.map { it.source to it.sourceLabel }.distinct()
+        val shown = all.filter { device == null || it.source == device }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Workouts (last 90 days)", style = MaterialTheme.typography.titleMedium)
+            if (devices.size > 1) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(device == null, { device = null }, { Text("All devices") })
+                    devices.forEach { (key, label) ->
+                        FilterChip(device == key, { device = key }, { Text(label) },
+                            leadingIcon = { Box(Modifier.size(8.dp).background(sourceColor(key), CircleShape)) })
+                    }
+                }
+            }
+            if (shown.isEmpty()) Text("No workouts recorded yet. Activities from your devices appear here after they sync.",
+                style = MaterialTheme.typography.bodyMedium)
+            shown.groupBy { workoutDay(it) }.forEach { (day, list) ->
+                Text(dayLabel(day), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                list.forEach { WorkoutRow(it) }
+            }
+        }
+    }
+}
+
+private fun workoutDay(w: Workout) = w.start.atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+
+@Composable
+private fun WorkoutRow(w: Workout) {
+    val time = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+        .format(w.start.atZone(java.time.ZoneId.systemDefault()))
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).background(sourceColor(w.source), CircleShape))
+                Text(w.title ?: w.activityLabel, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1)
+                Text(time, style = MaterialTheme.typography.labelSmall)
+            }
+            Text(workoutDetail(w), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** "Garmin · 45 min · 8.2 km · 520 kcal · avg 142 bpm", leaving out what the device did not record. */
+fun workoutDetail(w: Workout): String = listOfNotNull(
+    w.sourceLabel,
+    "${w.durationMinutes.toInt()} min",
+    w.distanceKm?.let { "%.1f km".format(it) },
+    w.activeEnergyKcal?.let { "${it.toInt()} kcal" },
+    w.avgHeartRate?.let { "avg ${it.toInt()} bpm" },
+    w.maxHeartRate?.let { "max ${it.toInt()} bpm" },
+).joinToString(" · ")
 
 @Composable
 private fun NoteCard(note: Note) {

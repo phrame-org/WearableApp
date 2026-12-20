@@ -9,7 +9,9 @@ import java.time.ZoneOffset
 data class HcRecord(val type: String, val id: String, val start: Instant, val end: Instant?, val value: Double,
                     val unit: String, val zoneOffset: ZoneOffset? = null, val source: String = "")
 data class HcSleep(val id: String, val stage: String, val start: Instant, val end: Instant, val zoneOffset: ZoneOffset? = null, val source: String = "")
-data class HcWorkout(val id: String, val start: Instant, val end: Instant, val zoneOffset: ZoneOffset? = null, val source: String = "")
+data class HcWorkout(val id: String, val start: Instant, val end: Instant, val zoneOffset: ZoneOffset? = null, val source: String = "",
+                     val type: String = "", val title: String? = null, val distanceMeters: Double? = null,
+                     val activeEnergyKcal: Double? = null, val averageHeartRate: Double? = null, val maxHeartRate: Double? = null)
 
 /**
  * Builds the Open Wearables SDK's sync body (`{provider, data: {records, sleep, workouts}}`) that
@@ -59,6 +61,12 @@ object HealthPayload {
                     .apply {
                         x.zoneOffset?.let { put("zoneOffset", it.id) }
                         source(x.source)?.let { put("source", it) }
+                        x.type.takeIf { it.isNotBlank() }?.let { put("type", it) }
+                        x.title?.let { put("title", it) }
+                        x.distanceMeters?.let { put("distanceMeters", it) }
+                        x.activeEnergyKcal?.let { put("activeEnergyKcal", it) }
+                        x.averageHeartRate?.let { put("averageHeartRate", it) }
+                        x.maxHeartRate?.let { put("maxHeartRate", it) }
                     }
             })))
 

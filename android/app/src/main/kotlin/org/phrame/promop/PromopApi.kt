@@ -185,6 +185,24 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         }
     }
 
+    /** The recorded activities of the last 90 days, newest first; empty when the server has none (404). */
+    suspend fun workouts(base: String): List<Workout> {
+        val uid = store.userId
+        if (uid == null || store.accessToken == null) throw ApiException("Not connected. Sign in again.")
+        val path = "/api/v1/sdk/users/$uid/workouts/"
+        var r = send(base, path, bearer = store.accessToken)
+        if (r.code == 401 && refresh(base)) r = send(base, path, bearer = store.accessToken)
+        if (r.code in 500..599) { kotlinx.coroutines.delay(1500); r = send(base, path, bearer = store.accessToken) }
+        when (r.code) {
+            200 -> return Workout.parseList(r.body) ?: throw ApiException("Promop sent workouts this app could not read.")
+            404 -> return emptyList()
+            401 -> throw ApiException("Not signed in to Promop. Sign out and sign in again.", 401)
+            403 -> throw ApiException("Promop has switched this record off.", 403)
+            in 500..599 -> throw ApiException("Promop is not answering right now (${r.code}). Tap Refresh to try again.", r.code)
+            else -> throw ApiException("Promop answered ${r.code}.", r.code)
+        }
+    }
+
     // Garmin, Oura, WHOOP
 
     suspend fun connection(base: String, s: Service): ConnectionStatus {
