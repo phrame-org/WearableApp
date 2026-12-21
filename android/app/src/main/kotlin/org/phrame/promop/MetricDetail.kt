@@ -12,6 +12,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 
 /**
@@ -63,7 +66,7 @@ fun MetricDetail(spec: Spec, metric: Metric?, onClose: () -> Unit) {
                     FilterChip(!perDevice, { perDevice = false }, label = { Text("All devices") })
                     FilterChip(perDevice, { perDevice = true }, label = { Text("By device") })
                 }
-                DetailChart(series, metric?.windowStart, metric?.windowEnd, if (perDevice) null else metric?.number,
+                DetailChart(series, metric?.windowStart, metric?.windowEnd, if (perDevice) null else metric?.number, spec.digits, spec.unit,
                     Modifier.fillMaxWidth().height(220.dp))
                 Text("Shaded: the 30-day window the average covers. Faded points fall outside it.", style = MaterialTheme.typography.labelSmall)
             }
@@ -82,7 +85,7 @@ fun MetricDetail(spec: Spec, metric: Metric?, onClose: () -> Unit) {
 
 @Composable
 private fun DetailChart(series: List<Pair<Color, List<Day>>>, from: java.time.LocalDate?, to: java.time.LocalDate?,
-                        average: Double?, modifier: Modifier) {
+                        average: Double?, digits: Int, unit: String, modifier: Modifier) {
     val all = series.flatMap { it.second }
     if (all.isEmpty()) { Spacer(modifier); return }
     val lo0 = all.minOf { it.value }.let { if (average != null) minOf(it, average) else it }
@@ -93,23 +96,43 @@ private fun DetailChart(series: List<Pair<Color, List<Day>>>, from: java.time.Lo
     val span = (last - first).takeIf { it > 0 } ?: 1L
     val shade = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
     val rule = MaterialTheme.colorScheme.outline
-    Canvas(modifier) {
-        fun x(d: java.time.LocalDate) = size.width * (d.toEpochDay() - first) / span
-        fun y(v: Double) = (size.height * (1 - (v - lo) / (hi - lo))).toFloat()
-        if (from != null && to != null) {
-            val a = x(from).coerceIn(0f, size.width); val b = x(to).coerceIn(0f, size.width)
-            drawRect(shade, Offset(a, 0f), androidx.compose.ui.geometry.Size(b - a, size.height))
-        }
-        average?.let { drawLine(rule, Offset(0f, y(it)), Offset(size.width, y(it)), 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))) }
-        series.forEach { (color, days) ->
-            val sorted = days.sortedBy { it.date }
-            sorted.zipWithNext().forEach { (p, q) ->
-                drawLine(color, Offset(x(p.date), y(p.value)), Offset(x(q.date), y(q.value)), 3f)
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val ticks = (0..4).map { lo + (hi - lo) * it / 4 }
+    val labels = ticks.map { formatNumber(it, digits) }
+    val axisWidth = with(LocalDensity.current) {
+        (labels.maxOf { measurer.measure(it, labelStyle).size.width } + 8.dp.toPx()).toDp()
+    }
+    if (unit.isNotBlank()) Text(unit, style = MaterialTheme.typography.labelSmall)
+    Row(modifier) {
+        Canvas(Modifier.width(axisWidth).fillMaxHeight()) {
+            ticks.forEachIndexed { i, t ->
+                val m = measurer.measure(labels[i], labelStyle)
+                val cy = (size.height * (1 - (t - lo) / (hi - lo))).toFloat()
+                drawText(m, topLeft = Offset(size.width - m.size.width - 4.dp.toPx(),
+                    (cy - m.size.height / 2f).coerceIn(0f, size.height - m.size.height)))
             }
-            sorted.forEach { d -> drawCircle(color.copy(alpha = if (d.inWindow) 1f else 0.35f), 5f, Offset(x(d.date), y(d.value))) }
+        }
+        Canvas(Modifier.weight(1f).fillMaxHeight()) {
+            fun x(d: java.time.LocalDate) = size.width * (d.toEpochDay() - first) / span
+            fun y(v: Double) = (size.height * (1 - (v - lo) / (hi - lo))).toFloat()
+            ticks.forEach { t -> drawLine(grid, Offset(0f, y(t)), Offset(size.width, y(t)), 1f) }
+            if (from != null && to != null) {
+                val a = x(from).coerceIn(0f, size.width); val b = x(to).coerceIn(0f, size.width)
+                drawRect(shade, Offset(a, 0f), androidx.compose.ui.geometry.Size(b - a, size.height))
+            }
+            average?.let { drawLine(rule, Offset(0f, y(it)), Offset(size.width, y(it)), 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))) }
+            series.forEach { (color, days) ->
+                val sorted = days.sortedBy { it.date }
+                sorted.zipWithNext().forEach { (p, q) ->
+                    drawLine(color, Offset(x(p.date), y(p.value)), Offset(x(q.date), y(q.value)), 3f)
+                }
+                sorted.forEach { d -> drawCircle(color.copy(alpha = if (d.inWindow) 1f else 0.35f), 5f, Offset(x(d.date), y(d.value))) }
+            }
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth().padding(start = axisWidth), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(java.time.LocalDate.ofEpochDay(first).toString(), style = MaterialTheme.typography.labelSmall)
         Text(java.time.LocalDate.ofEpochDay(last).toString(), style = MaterialTheme.typography.labelSmall)
     }
