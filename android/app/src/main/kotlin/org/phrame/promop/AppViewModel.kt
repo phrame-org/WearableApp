@@ -38,6 +38,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var notes by mutableStateOf<Map<String, Note>>(emptyMap()); private set
     var workouts by mutableStateOf<List<Workout>>(emptyList()); private set
     var workoutsError by mutableStateOf(""); private set
+    /** The AI tips about the workouts, when the server wrote some. */
+    var workoutTips by mutableStateOf<WorkoutInsights?>(null); private set
+    /**
+     * The tips load apart from the rest, so a note the server is still writing never holds the refresh: the
+     * server can hold each of the four requests for up to 12 s, with 6 s between them, so the asking can last
+     * about a minute. A failure shows nothing and leaves the list alone.
+     */
+    private val tips = WorkoutTipsLoader(viewModelScope, { store.userId }, { api.workoutInsights(it) }) { workoutTips = it }
     var loadError by mutableStateOf(""); private set
     var loading by mutableStateOf(false); private set
 
@@ -230,6 +238,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     val (list, err) = w.await()
                     workouts = list; workoutsError = err
+                    tips.load(base, hasWorkouts = list.isNotEmpty())   // asked for only when there is a workout
                     n.await()?.let { notes = it }
                 }
             } catch (e: ApiException) { loadError = e.message.orEmpty() } finally { loading = false }
@@ -284,6 +293,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 api.deleteAccount(base)
                 HealthSyncWorker.cancel(getApplication())
                 summary = null; workouts = emptyList(); workoutsError = ""; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
+                tips.clear()   // tips from one account never show for another
                 email = ""
             } catch (e: ApiException) { error = e.message.orEmpty() } finally { working = false }
         }
@@ -291,10 +301,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun signOut() {
         val base = baseUrl ?: return
+        tips.clear()   // tips from one account never show for another
         viewModelScope.launch {
             HealthSyncWorker.cancel(getApplication())
             api.signOut(base)
             summary = null; workouts = emptyList(); workoutsError = ""; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
+            tips.clear()   // tips from one account never show for another
         }
     }
 }
