@@ -57,7 +57,7 @@ fun SettingsScreen(vm: AppViewModel) {
                             !st.configured -> Text("${s.label} is not set up on this server.", style = MaterialTheme.typography.bodySmall)
                             st.connected -> {
                                 Text("Connected", color = MaterialTheme.colorScheme.primary)
-                                Text(st.lastSyncAt?.let { "Last sync $it" } ?: "Nothing has been received yet.",
+                                Text(st.lastSyncLine() ?: "Nothing has been received yet.",
                                     style = MaterialTheme.typography.bodySmall)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (s.hasSync) Button(enabled = !busy, onClick = { vm.syncService(s) }) { Text("Sync now") }

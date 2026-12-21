@@ -21,6 +21,61 @@ struct ConnectionStatus: Equatable {
     var configured = true
     var connected = false
     var lastSyncAt: String?
+
+    /// The account's "Last sync" line; a time this app cannot read is shown as sent.
+    var lastSyncLine: String? {
+        lastSyncAt.map { "Last sync \(SyncTime.instant($0).map(SyncTime.shown) ?? $0)" }
+    }
+}
+
+/// What a sync brought: the sentence for the screen, and whether Promop stored anything new.
+struct Synced: Equatable {
+    let message: String
+    let changed: Bool
+}
+
+/// The times Promop sends, as the phone shows them.
+enum SyncTime {
+    /// A time Promop sent ("2026-12-21T14:03:22.123456+00:00"), or nil when it is not one.
+    static func instant(_ iso: String?) -> Date? {
+        guard let iso else { return nil }
+        return ISO8601DateFormatter().date(from: iso) ?? ISO8601DateFormatter.fractionalSeconds.date(from: iso)
+    }
+
+    /// When a connected account was last read: the newest of their times, nil when none has one.
+    static func latest(_ statuses: [ConnectionStatus]) -> Date? {
+        statuses.filter(\.connected).compactMap { instant($0.lastSyncAt) }.max()
+    }
+
+    /// A sync time in the phone's own zone and format.
+    static func shown(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
+
+    /// The last day a summary's figures run to. Promop's `last_sync_at` is that day at midnight in its own
+    /// zone, not a time anything synced, so the date is read as written: as an instant it is the day
+    /// before anywhere west of the server.
+    static func day(_ iso: String?) -> DateComponents? {
+        guard let iso, iso.count >= 10 else { return nil }
+        let parts = iso.prefix(10).split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
+        guard parts.count == 3, let y = parts[0], let m = parts[1], let d = parts[2],
+              (1...12).contains(m), (1...31).contains(d) else { return nil }
+        return DateComponents(year: y, month: m, day: d)
+    }
+
+    /// "Dec 21, 2026" for a summary's day.
+    static func shownDay(_ iso: String?) -> String? {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .current
+        guard let c = day(iso), let date = cal.date(from: c) else { return nil }
+        return date.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    /// The phone's date as Promop reads one: "2026-12-21".
+    static func localDay(_ date: Date = Date(), zone: TimeZone = .current) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = zone
+        let c = cal.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
 }
 
 enum ConnectOutcome: Equatable {
@@ -90,11 +145,12 @@ extension AccountAPI {
     }
 
     /// Garmin pushes only new days by itself, so the past is read the way Promop's website does: with the
-    /// patient's own Garmin Connect Personal API key, for 1 to 90 days. With no `apiKey` the one Promop
-    /// saved is used. Promop reads Garmin while this waits, so it can take a minute or two.
-    /// Returns a sentence for the screen.
-    static func garminHistory(base: String, apiKey: String?, remember: Bool, days: Int) async throws -> String {
-        var body: [String: Any] = ["days": days, "remember": remember]
+    /// patient's own Garmin Connect Personal API key, for 1 to 90 days up to `today` (the phone's date:
+    /// left out, Promop stops at yesterday). With no `apiKey` the one Promop saved is used. Promop reads
+    /// Garmin while this waits, so it can take a minute or two.
+    static func garminHistory(base: String, apiKey: String?, remember: Bool, days: Int,
+                              today: String = SyncTime.localDay()) async throws -> Synced {
+        var body: [String: Any] = ["days": days, "remember": remember, "end_date": today]
         if let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty { body["api_key"] = key }
         let (data, code) = try await send(base, "/api/v1/patient-records/sync-garmin/", method: "POST", body: body, timeout: 300)
         guard code == 200 else { throw AccountError.message(failure(data, code)) }
@@ -108,7 +164,7 @@ extension AccountAPI {
             + "\(created) new value\(created == 1 ? "" : "s")" + (same > 0 ? " (\(same) already there)" : "") + "."
         if !failed.isEmpty { text += " Garmin did not return \(failed.map { labels[$0] ?? $0 }.joined(separator: ", "))." }
         if o?["key_saved"] as? Bool == true { text += " Your key is saved for next time." }
-        return text
+        return Synced(message: text, changed: created > 0 || (o?["replaced"] as? Int ?? 0) > 0)
     }
 
     /// Reads the account's own record id (what a sync names).
@@ -121,15 +177,94 @@ extension AccountAPI {
         return id.intValue
     }
 
-    /// Oura and WHOOP read their days when asked. Returns a sentence for the screen.
-    static func syncService(base: String, _ s: WearableService) async throws -> String {
+    /// Oura and WHOOP read their days, up to today, when asked.
+    static func syncService(base: String, _ s: WearableService) async throws -> Synced {
         let id = try await ownPersonId(base: base)
         let (data, code) = try await send(base, "/api/v1/\(s.rawValue)/sync/", method: "POST", body: ["person_id": id])
         guard (200...299).contains(code) else { throw AccountError.message(failure(data, code)) }
         let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        if let n = o?["samples_created"] as? Int { return "Synced from \(s.name): \(n) new value\(n == 1 ? "" : "s")." }
-        if (o?["skipped"] as? String) == "recent" { return "Already synced a moment ago." }
-        return "Synced from \(s.name)."
+        let created = o?["samples_created"] as? Int
+        let changed = (created ?? 0) > 0 || (o?["replaced"] as? Int ?? 0) > 0
+        if (o?["skipped"] as? String) == "recent" { return Synced(message: "Already synced a moment ago.", changed: false) }
+        if let n = created { return Synced(message: "Synced from \(s.name): \(n) new value\(n == 1 ? "" : "s").", changed: changed) }
+        return Synced(message: "Synced from \(s.name).", changed: changed)
+    }
+
+    /// Each account's status, and whether Promop took the web session (false: it refused them all as not
+    /// signed in, so nothing here can be read until the patient signs in again).
+    static func connections(base: String) async -> (status: [WearableService: ConnectionStatus], signedIn: Bool) {
+        var found: [WearableService: ConnectionStatus] = [:]
+        var refused = 0
+        for s in WearableService.allCases {
+            guard let (data, code) = try? await send(base, "/api/v1/\(s.rawValue)/connection/", method: "GET") else { continue }
+            if code == 401 || code == 403 { refused += 1 }
+            guard code == 200, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+            found[s] = ConnectionStatus(configured: o["configured"] as? Bool ?? true,
+                                        connected: o["connected"] as? Bool ?? false,
+                                        lastSyncAt: o["last_sync_at"] as? String)
+        }
+        return (found, refused < WearableService.allCases.count)
+    }
+
+    /// What Refresh reads from Garmin: today, and yesterday now that its day is whole.
+    static let refreshGarminDays = 2
+    /// As long as Promop itself answers "read a moment ago" for Oura and WHOOP.
+    static let refreshEvery: TimeInterval = 5 * 60
+
+    /// Refresh: asks Promop to read every connected account now, since it only reads Oura every few hours,
+    /// WHOOP when asked, and Garmin when Garmin pushes. Oura and WHOOP in `connected` are synced, and
+    /// Garmin's last `refreshGarminDays` days are read through a saved key; each at most once in
+    /// `refreshEvery`, so pulling again does not spend Promop's 20 reads an hour. True when something new
+    /// was stored. A lapsed web session, a rate limit or a service being down is not an error here: the
+    /// caller shows what Promop has either way.
+    static func pull(base: String, connected: Set<WearableService>, today: String = SyncTime.localDay(),
+                     now: @escaping @Sendable () -> Date = { Date() }) async -> Bool {
+        await withTaskGroup(of: Bool.self) { group in
+            for s in WearableService.allCases where PullLog.shared.due(s, base: base, now: now()) {
+                group.addTask {
+                    do {
+                        let read: Synced?
+                        if s.hasSync {
+                            read = connected.contains(s) ? try await syncService(base: base, s) : nil
+                        } else if try await garminKey(base: base).saved {
+                            read = try await garminHistory(base: base, apiKey: nil, remember: false,
+                                                           days: refreshGarminDays, today: today)
+                        } else {
+                            read = nil
+                        }
+                        if read != nil { PullLog.shared.mark(s, base: base, now: now()) }   // only a read that answered starts the wait
+                        return read?.changed == true
+                    } catch { return false }
+                }
+            }
+            var changed = false
+            for await one in group { changed = changed || one }
+            return changed
+        }
+    }
+}
+
+/// When Refresh last had each account read on each server.
+final class PullLog: @unchecked Sendable {
+    static let shared = PullLog()
+    private let lock = NSLock()
+    private var at: [String: Date] = [:]
+
+    func due(_ s: WearableService, base: String, now: Date) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let last = at[base + s.rawValue] else { return true }
+        return now.timeIntervalSince(last) >= AccountAPI.refreshEvery
+    }
+
+    func mark(_ s: WearableService, base: String, now: Date) {
+        lock.lock(); defer { lock.unlock() }
+        at[base + s.rawValue] = now
+    }
+
+    /// Another account is another record: nothing read for the last one counts.
+    func clear() {
+        lock.lock(); defer { lock.unlock() }
+        at = [:]
     }
 }
 
@@ -192,13 +327,13 @@ final class ConnectedAccountsModel: ObservableObject {
         let s = WearableService.garmin
         historyOpen = false; busy.insert(s); defer { busy.remove(s) }
         message[s] = "Reading \(days) days from Garmin Connect. This can take a minute or two."
-        do { message[s] = try await AccountAPI.garminHistory(base: base, apiKey: apiKey, remember: remember, days: days); await refresh(base: base) }
+        do { message[s] = try await AccountAPI.garminHistory(base: base, apiKey: apiKey, remember: remember, days: days).message; await refresh(base: base) }
         catch { message[s] = error.localizedDescription }
     }
 
     func sync(_ s: WearableService, base: String) async {
         busy.insert(s); defer { busy.remove(s) }
-        do { message[s] = try await AccountAPI.syncService(base: base, s); await refresh(base: base) }
+        do { message[s] = try await AccountAPI.syncService(base: base, s).message; await refresh(base: base) }
         catch { message[s] = error.localizedDescription }
     }
 }
@@ -291,7 +426,7 @@ struct SettingsView: View {
                 Text("\(s.name) is not set up on this server.").foregroundColor(.secondary)
             } else if st.connected {
                 Label("Connected", systemImage: "checkmark.circle.fill").foregroundColor(.green)
-                Text(st.lastSyncAt.map { "Last sync \($0)" } ?? "Nothing has been received yet.")
+                Text(st.lastSyncLine ?? "Nothing has been received yet.")
                     .font(.footnote).foregroundColor(.secondary)
                 if s.hasSync, let b = base { Button("Sync now") { Task { await accounts.sync(s, base: b) } }.disabled(busy) }
                 // Garmin sends only new days by itself; past days are read with the patient's own key.

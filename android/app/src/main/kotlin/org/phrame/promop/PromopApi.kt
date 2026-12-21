@@ -1,6 +1,9 @@
 package org.phrame.promop
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -12,6 +15,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
@@ -50,7 +54,11 @@ class StoreCookieJar(private val store: Store) : CookieJar {
  * record, the 30-day summary (with the phone's own token) and the written recommendations
  * (with the session). The same calls the iOS app makes; see docs/api.md.
  */
-class PromopApi(private val store: Store, client: OkHttpClient? = null) {
+/** What a sync brought: the sentence for the screen, and whether Promop stored anything new. */
+data class Synced(val message: String, val changed: Boolean)
+
+class PromopApi(private val store: Store, client: OkHttpClient? = null,
+                private val now: () -> Long = System::currentTimeMillis) {
     private val http = (client ?: OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build())
         .newBuilder().cookieJar(StoreCookieJar(store)).build()
@@ -149,7 +157,7 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
 
     suspend fun signOut(base: String) {
         try { send(base, "/api/v1/auth/logout/", "POST", JSONObject()) } catch (_: ApiException) {}
-        store.clearAccount()
+        store.clearAccount(); pulledAt.clear()
     }
 
     /**
@@ -162,7 +170,7 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
             throw ApiException(if (r.code == 401 || r.code == 403) "Sign in again, then delete your account."
             else failure(r.body, r.code), r.code)
         }
-        store.clearAccount()
+        store.clearAccount(); pulledAt.clear()
     }
 
     // Data
@@ -250,8 +258,8 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         return r.json()?.optBoolean("${s.slug}_notified", true) ?: true
     }
 
-    /** Oura and WHOOP read their days when asked. Returns a sentence for the screen. */
-    suspend fun syncService(base: String, s: Service): String {
+    /** Oura and WHOOP read their days, up to today, when asked. */
+    suspend fun syncService(base: String, s: Service): Synced {
         val u = send(base, "/api/v1/user/")
         val user = u.json()?.optJSONObject("user")
         val key = listOf("own_patient_person_id", "person_id").firstOrNull { user != null && user.has(it) && !user.isNull(it) }
@@ -259,11 +267,12 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         val r = send(base, "/api/v1/${s.slug}/sync/", "POST", JSONObject().put("person_id", user.getInt(key)))
         if (r.code !in 200..299) throw ApiException(failure(r.body, r.code), r.code)
         val j = r.json()
-        return when {
-            j?.has("samples_created") == true -> j.getInt("samples_created").let { "Synced from ${s.label}: $it new value${if (it == 1) "" else "s"}." }
+        val created = j?.optInt("samples_created", 0) ?: 0
+        return Synced(when {
             j?.optString("skipped") == "recent" -> "Already synced a moment ago."
+            j?.has("samples_created") == true -> "Synced from ${s.label}: $created new value${if (created == 1) "" else "s"}."
             else -> "Synced from ${s.label}."
-        }
+        }, created > 0 || (j?.optInt("replaced", 0) ?: 0) > 0)
     }
 
     /** Whether Promop can keep, and does keep, this account's Garmin Connect Personal API key. Never the key. */
@@ -276,12 +285,13 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
 
     /**
      * Garmin pushes only new days by itself, so the past is read the way Promop's website does: with
-     * the patient's own Garmin Connect Personal API key, for 1 to 90 days. With no [apiKey] the one
-     * Promop saved is used. Promop reads Garmin while this waits, so it can take a minute or two.
-     * Returns a sentence for the screen.
+     * the patient's own Garmin Connect Personal API key, for 1 to 90 days up to [today] (the phone's
+     * date: left out, Promop stops at yesterday). With no [apiKey] the one Promop saved is used.
+     * Promop reads Garmin while this waits, so it can take a minute or two.
      */
-    suspend fun garminHistory(base: String, apiKey: String?, remember: Boolean, days: Int): String {
-        val body = JSONObject().put("days", days).put("remember", remember)
+    suspend fun garminHistory(base: String, apiKey: String?, remember: Boolean, days: Int,
+                              today: LocalDate = LocalDate.now()): Synced {
+        val body = JSONObject().put("days", days).put("remember", remember).put("end_date", today.toString())
         if (!apiKey.isNullOrBlank()) body.put("api_key", apiKey.trim())
         val r = send(base, "/api/v1/patient-records/sync-garmin/", "POST", body, readSeconds = 300)
         if (r.code != 200) throw ApiException(failure(r.body, r.code), r.code)
@@ -291,14 +301,40 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         val from = j?.optString("start_date").orEmpty(); val to = j?.optString("end_date").orEmpty()
         val failed = j?.optJSONArray("datasets_failed")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
         val labels = mapOf("hrv" to "HRV", "sleep" to "sleep", "vo2_max" to "VO2 max")
-        return buildString {
+        return Synced(buildString {
             append("Read ${if (from.isNotEmpty()) "$from to $to" else "$days days"} from Garmin Connect: ")
             append("$created new value${if (created == 1) "" else "s"}")
             if (same > 0) append(" ($same already there)")
             append(".")
             if (failed.isNotEmpty()) append(" Garmin did not return ${failed.joinToString(", ") { labels[it] ?: it }}.")
             if (j?.optBoolean("key_saved") == true) append(" Your key is saved for next time.")
-        }
+        }, created > 0 || (j?.optInt("replaced", 0) ?: 0) > 0)
+    }
+
+    /** When Refresh last had each account read, so tapping it again does not spend Promop's 20 reads an hour. */
+    private val pulledAt = java.util.concurrent.ConcurrentHashMap<Service, Long>()
+
+    /**
+     * Refresh: asks Promop to read every connected account now, since it only reads Oura every few hours,
+     * WHOOP when asked, and Garmin when Garmin pushes. Oura and WHOOP in [connected] are synced, and
+     * Garmin's last [REFRESH_GARMIN_DAYS] days are read through a saved key; each at most once in
+     * [REFRESH_EVERY_MS]. True when something new was stored. A lapsed web session, a rate limit or a
+     * service being down is not an error here: the caller shows what Promop has either way.
+     */
+    suspend fun pull(base: String, connected: Set<Service>, today: LocalDate = LocalDate.now()): Boolean = coroutineScope {
+        Service.values().filter { s -> pulledAt[s]?.let { now() - it < REFRESH_EVERY_MS } != true }.map { s ->
+            async {
+                try {
+                    val read = when {
+                        s.hasSync -> if (s in connected) syncService(base, s) else null
+                        garminKey(base).saved -> garminHistory(base, null, false, REFRESH_GARMIN_DAYS, today)
+                        else -> null
+                    }
+                    if (read != null) pulledAt[s] = now()   // only a read that answered starts the wait
+                    read?.changed == true
+                } catch (_: ApiException) { false }
+            }
+        }.awaitAll().any { it }
     }
 
     /** The session cookies the consent page needs, to be handed to the web view. */
@@ -356,6 +392,10 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
 
     companion object {
         const val DEFAULT_HOST = "https://promop.phrame.org"
+        /** What Refresh reads from Garmin: today, and yesterday now that its day is whole. */
+        const val REFRESH_GARMIN_DAYS = 2
+        /** As long as Promop itself answers "read a moment ago" for Oura and WHOOP. */
+        const val REFRESH_EVERY_MS = 5 * 60 * 1000L
 
         /** The address as a base URL, or null when it is not an http(s) address. */
         fun normalized(host: String): String? {

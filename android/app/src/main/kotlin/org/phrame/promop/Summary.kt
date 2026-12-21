@@ -15,6 +15,13 @@ data class Metric(val field: String, val number: Double?, val text: String?, val
                   val windowStart: LocalDate? = null, val windowEnd: LocalDate? = null,
                   val standardCode: StandardCode? = null)
 data class Summary(val lastSyncAt: String?, val coverage: Double?, val metrics: Map<String, Metric>) {
+    /**
+     * The last day the figures run to. Promop's `last_sync_at` is that day at midnight in its own zone,
+     * not a time anything synced, so the date is read as written: as an instant it is the day before
+     * anywhere west of the server.
+     */
+    val dataThrough: LocalDate? get() = lastSyncAt?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+
     companion object {
         private fun parseDays(days: org.json.JSONArray?): List<Day> =
             (0 until (days?.length() ?: 0)).mapNotNull { i ->

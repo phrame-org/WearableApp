@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +17,9 @@ enum class Wearable(val label: String, val provider: String?) {
     GARMIN("Garmin", "Garmin"), OURA("Oura Ring", "Oura"), WHOOP("WHOOP", "WHOOP"),
     HEALTH_CONNECT("Android phone (Health Connect)", null), NONE("I don't have one yet", null),
 }
+
+/** How long Promop is given to work the 30-day figures out again after a sync stored something. */
+private const val DERIVE_WAIT_MS = 5_000L
 
 /** All the app's state in one place: onboarding, the account, and what the Wearables tab shows. */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -48,6 +52,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val tips = WorkoutTipsLoader(viewModelScope, { store.userId }, { api.workoutInsights(it) }) { workoutTips = it }
     var loadError by mutableStateOf(""); private set
     var loading by mutableStateOf(false); private set
+    /** Why Refresh could not read the connected accounts, when it could not. */
+    var refreshNote by mutableStateOf(""); private set
 
     var health by mutableStateOf(HealthState.IDLE); private set
     var healthMessage by mutableStateOf(""); private set
@@ -68,11 +74,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshServices() {
         val base = baseUrl ?: return
-        viewModelScope.launch {
-            Service.values().forEach { s ->
-                try { services = services + (s to api.connection(base, s)) } catch (_: ApiException) {}
-            }
+        viewModelScope.launch { readServices(base) }
+    }
+
+    /** Asks Promop about each account. False when it refused them all as not signed in (the web session has lapsed). */
+    private suspend fun readServices(base: String): Boolean {
+        var refused = 0
+        Service.values().forEach { s ->
+            try { services = services + (s to api.connection(base, s)) }
+            catch (e: ApiException) { if (e.code == 401 || e.code == 403) refused++ }
         }
+        return refused < Service.values().size
     }
 
     fun connectService(s: Service) {
@@ -132,7 +144,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = Service.GARMIN
         viewModelScope.launch {
             busy(s, true); say(s, "Reading $days days from Garmin Connect. This can take a minute or two.")
-            try { say(s, api.garminHistory(base, apiKey, remember, days)); refreshServices(); load() }
+            try { say(s, api.garminHistory(base, apiKey, remember, days).message); refreshServices(); load() }
             catch (e: ApiException) { say(s, e.message) } finally { busy(s, false) }
         }
     }
@@ -141,8 +153,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val base = baseUrl ?: return
         viewModelScope.launch {
             busy(s, true)
-            try { say(s, api.syncService(base, s)); refreshServices(); load() }
-            catch (e: ApiException) { say(s, e.message) } finally { busy(s, false) }
+            val changed = try { api.syncService(base, s).also { say(s, it.message) }.changed }
+                catch (e: ApiException) { say(s, e.message); null } finally { busy(s, false) }
+            if (changed != null) {
+                refreshServices()
+                loading = true
+                try { readAfterSync(base, changed) } finally { loading = false }
+            }
         }
     }
 
@@ -209,40 +226,78 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (connect) api.redeem(base, api.makeCode(base))
             store.onboarded = true
             onboarded = true
-            load()
+            refresh()
         }
     }
 
+    /** Shows what Promop has now. */
     fun load() {
         val base = baseUrl ?: return
         viewModelScope.launch {
-            loading = true; loadError = ""
-            try {
-                if (store.userId == null) api.redeem(base, api.makeCode(base))
-                summary = api.summary(base)
-                // The activity list and the notes are extras: a failure of either leaves the tiles alone,
-                // and the two are asked for together, not one after the other.
-                coroutineScope {
-                    // Each side catches its own failure (never a cancellation), so one cannot cancel the other.
-                    val w = async {
-                        try { api.workouts(base) to "" }
-                        catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }
-                        catch (e: Exception) { workouts to (e.message ?: "Could not load workouts.") }
-                    }
-                    val n = async {
-                        store.personId?.let { id ->
-                            try { api.notes(base, id) }
-                            catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }
-                            catch (_: Exception) { emptyMap() }
-                        }
-                    }
-                    val (list, err) = w.await()
-                    workouts = list; workoutsError = err
-                    tips.load(base, hasWorkouts = list.isNotEmpty())   // asked for only when there is a workout
-                    n.await()?.let { notes = it }
-                }
-            } catch (e: ApiException) { loadError = e.message.orEmpty() } finally { loading = false }
+            loading = true
+            try { read(base) } finally { loading = false }
         }
+    }
+
+    /**
+     * The Refresh button, and the first showing: brings the record up to date, then shows it. Promop reads
+     * Oura only every few hours and WHOOP only when asked, and Garmin sends a day when it chooses to, so
+     * re-reading the summary alone never brought today in. Each connected account is asked for now.
+     */
+    fun refresh() {
+        val base = baseUrl ?: return
+        if (loading) return
+        viewModelScope.launch {
+            loading = true; refreshNote = ""
+            try {
+                // A first showing fills the screen before the slower reads; a Refresh already has one.
+                val shown = summary != null
+                if (!shown) read(base)
+                // The accounts are read with the web session, which lapses; the summary needs only the phone's token.
+                val signedIn = readServices(base)
+                if (!signedIn && store.email != null) refreshNote = "Your connected devices were not read: the sign-in here has expired. Sign out and sign in again."
+                val changed = signedIn && api.pull(base, services.filterValues { it.connected }.keys)
+                if (changed) readServices(base)   // their sync times moved
+                if (shown || changed) readAfterSync(base, changed)
+            } finally { loading = false }
+        }
+    }
+
+    /** Shows the record after a sync. Promop works the 30-day figures out again on a worker just after it
+     *  stores new values, so when it did ([changed]) the record is read once more a little later. */
+    private suspend fun readAfterSync(base: String, changed: Boolean) {
+        read(base)
+        if (changed) { delay(DERIVE_WAIT_MS); read(base) }
+    }
+
+    /** Reads the summary, then the workouts and notes; a failure is shown, not thrown. */
+    private suspend fun read(base: String) {
+        loadError = ""
+        try {
+            if (store.userId == null) api.redeem(base, api.makeCode(base))
+            summary = api.summary(base)
+            // The activity list and the notes are extras: a failure of either leaves the tiles alone,
+            // and the two are asked for together, not one after the other.
+            coroutineScope {
+                // Each side catches its own failure (never a cancellation), so one cannot cancel the other.
+                val w = async {
+                    try { api.workouts(base) to "" }
+                    catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }
+                    catch (e: Exception) { workouts to (e.message ?: "Could not load workouts.") }
+                }
+                val n = async {
+                    store.personId?.let { id ->
+                        try { api.notes(base, id) }
+                        catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }
+                        catch (_: Exception) { emptyMap() }
+                    }
+                }
+                val (list, err) = w.await()
+                workouts = list; workoutsError = err
+                tips.load(base, hasWorkouts = list.isNotEmpty())   // asked for only when there is a workout
+                n.await()?.let { notes = it }
+            }
+        } catch (e: ApiException) { loadError = e.message.orEmpty() }
     }
 
     /** Whether to show the Health Connect permission sheet: a core permission is missing, or the optional

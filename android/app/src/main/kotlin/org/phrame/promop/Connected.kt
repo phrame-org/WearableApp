@@ -1,6 +1,12 @@
 package org.phrame.promop
 
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
 /** The three wearable clouds Promop connects to by OAuth; the same routes serve each. */
 enum class Service(val slug: String, val label: String, val hasSync: Boolean, val blurb: String) {
@@ -10,6 +16,20 @@ enum class Service(val slug: String, val label: String, val hasSync: Boolean, va
 }
 
 data class ConnectionStatus(val configured: Boolean = true, val connected: Boolean = false, val lastSyncAt: String? = null)
+
+/** A time Promop sent ("2026-12-21T14:03:22.123456+00:00"), or null when it is not one. */
+fun syncInstant(iso: String?): Instant? = runCatching { OffsetDateTime.parse(iso).toInstant() }.getOrNull()
+
+/** When a connected account was last read: the newest of their times, null when none has one. */
+fun latestSync(statuses: Collection<ConnectionStatus>): Instant? =
+    statuses.filter { it.connected }.mapNotNull { syncInstant(it.lastSyncAt) }.maxOrNull()
+
+/** A sync time as this phone writes one, in its own time zone: "21 Dec 2026, 14:03". */
+fun Instant.shownAsSyncTime(zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
+    atZone(zone).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale))
+
+/** An account's "Last sync" line; a time this app cannot read is shown as sent. */
+fun ConnectionStatus.lastSyncLine(): String? = lastSyncAt?.let { "Last sync ${syncInstant(it)?.shownAsSyncTime() ?: it}" }
 
 enum class ConnectOutcome {
     CONNECTED, DENIED, IN_USE, ERROR;
