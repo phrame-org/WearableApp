@@ -5,6 +5,8 @@ import XCTest
 final class StubProtocol: URLProtocol {
     static var handler: ((URLRequest) -> (Int, Any))?
     static var seen: [(path: String, method: String, body: [String: Any])] = []
+    /// Refresh asks the accounts at the same time, so requests can arrive together.
+    private static let lock = NSLock()
 
     /// The request path with its trailing slash (`URL.path` drops it, and Django needs it).
     static func path(_ r: URLRequest) -> String { URLComponents(url: r.url!, resolvingAgainstBaseURL: false)!.path }
@@ -23,7 +25,9 @@ final class StubProtocol: URLProtocol {
         } else if let data = req.httpBody {
             body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         }
+        Self.lock.lock()
         Self.seen.append((URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!.path, req.httpMethod ?? "GET", body))
+        Self.lock.unlock()
         let (code, json) = Self.handler?(req) ?? (500, [:])
         let data = (try? JSONSerialization.data(withJSONObject: json)) ?? Data()
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: req.url!, statusCode: code, httpVersion: nil, headerFields: nil)!,

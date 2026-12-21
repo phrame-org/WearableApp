@@ -113,6 +113,7 @@ enum AccountAPI {
 
     static func signOut(base: String) async {
         _ = try? await send(base, "/api/v1/auth/logout/", body: [:])
+        PullLog.shared.clear()
         if let url = URL(string: base) {
             for c in HTTPCookieStorage.shared.cookies(for: url) ?? [] { HTTPCookieStorage.shared.deleteCookie(c) }
         }
@@ -126,6 +127,7 @@ enum AccountAPI {
             throw AccountError.message(code == 401 || code == 403
                 ? "Sign in again, then delete your account." : failure(data, code))
         }
+        PullLog.shared.clear()
     }
 
     /// The note Claude wrote for each Wearables section, keyed as the server keys sections

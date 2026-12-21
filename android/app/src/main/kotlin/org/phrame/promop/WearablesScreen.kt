@@ -33,7 +33,7 @@ import androidx.compose.foundation.layout.heightIn
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WearablesScreen(vm: AppViewModel) {
-    LaunchedEffect(Unit) { if (vm.summary == null) vm.load() }
+    LaunchedEffect(Unit) { if (vm.summary == null) vm.refresh() }
     Scaffold(topBar = {
         TopAppBar(title = {
             Column {
@@ -41,7 +41,7 @@ fun WearablesScreen(vm: AppViewModel) {
                 Text("Wearable Analytics", style = MaterialTheme.typography.bodySmall)
             }
         }, actions = {
-            TextButton({ vm.load() }) { Text("Refresh") }
+            TextButton({ vm.refresh() }, enabled = !vm.loading) { Text("Refresh") }
             IconButton({ vm.settingsOpen = true }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
         })
     }) { pad ->
@@ -68,8 +68,14 @@ fun WearablesScreen(vm: AppViewModel) {
                     vm.accountEmail?.let { Text("Signed in as $it", style = MaterialTheme.typography.bodySmall) }
                     if (vm.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                     if (vm.loadError.isNotEmpty()) Text(vm.loadError, color = MaterialTheme.colorScheme.error)
+                    if (vm.refreshNote.isNotEmpty()) Text(vm.refreshNote, style = MaterialTheme.typography.bodySmall)
                     vm.summary?.let { s ->
-                        s.lastSyncAt?.let { Text("Last sync $it", style = MaterialTheme.typography.bodySmall) }
+                        // When an account was last read (a real time), then the day the figures run to.
+                        latestSync(vm.services.values)?.let { Text("Last sync ${it.shownAsSyncTime()}", style = MaterialTheme.typography.bodySmall) }
+                        s.dataThrough?.let {
+                            Text("Data through ${it.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM))}",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                         s.coverage?.let { Text("Coverage ${(it * 100).toInt()}% of the last 30 days", style = MaterialTheme.typography.bodySmall) }
                         if (s.metrics.values.none { it.number != null || it.text != null }) {
                             Text("No data yet. Connect a wearable on Promop's Wearables tab; values appear here after its first sync.",

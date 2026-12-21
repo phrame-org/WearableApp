@@ -6,6 +6,7 @@ final class ConnectedAccountsTests: XCTestCase {
 
     override func setUp() {
         StubProtocol.seen = []; StubProtocol.handler = nil
+        PullLog.shared.clear()
         URLProtocol.registerClass(StubProtocol.self)
     }
     override func tearDown() { URLProtocol.unregisterClass(StubProtocol.self) }
@@ -58,8 +59,8 @@ final class ConnectedAccountsTests: XCTestCase {
             StubProtocol.path(req).hasSuffix("/user/") ? (200, ["user": ["person_id": NSNull(), "own_patient_person_id": 6]])
                 : (200, ["samples_created": 12])
         }
-        let text = try await AccountAPI.syncService(base: base, .whoop)
-        XCTAssertEqual(text, "Synced from WHOOP: 12 new values.")
+        let done = try await AccountAPI.syncService(base: base, .whoop)
+        XCTAssertEqual(done, Synced(message: "Synced from WHOOP: 12 new values.", changed: true))
         XCTAssertEqual(StubProtocol.seen.last?.path, "/api/v1/whoop/sync/")
         XCTAssertEqual(StubProtocol.seen.last?.body["person_id"] as? Int, 6)
     }
@@ -67,7 +68,9 @@ final class ConnectedAccountsTests: XCTestCase {
     func testGarminHistoryIsReadWithThePatientsKeyForTheChosenDays() async throws {
         StubProtocol.handler = { _ in (200, ["samples_created": 42, "duplicates_skipped": 3, "replaced": 0,
             "start_date": "2026-09-15", "end_date": "2026-12-13", "datasets_failed": ["hrv"], "key_saved": true]) }
-        let text = try await AccountAPI.garminHistory(base: base, apiKey: "  my-key-123  ", remember: true, days: 90)
+        let read = try await AccountAPI.garminHistory(base: base, apiKey: "  my-key-123  ", remember: true, days: 90, today: "2026-12-13")
+        let text = read.message
+        XCTAssertTrue(read.changed)
         XCTAssertTrue(text.contains("42 new values") && text.contains("3 already there") && text.contains("2026-09-15 to 2026-12-13"))
         XCTAssertTrue(text.contains("did not return HRV") && text.contains("saved for next time"))
         let seen = StubProtocol.seen.first
@@ -76,6 +79,159 @@ final class ConnectedAccountsTests: XCTestCase {
         XCTAssertEqual(seen?.body["api_key"] as? String, "my-key-123")
         XCTAssertEqual(seen?.body["days"] as? Int, 90)
         XCTAssertEqual(seen?.body["remember"] as? Bool, true)
+        // The phone's own date, as the website sends: left out, Promop stops at yesterday (#51).
+        XCTAssertEqual(seen?.body["end_date"] as? String, "2026-12-13")
+    }
+
+    func testTheEndDateIsThePhonesOwnDay() {
+        // 02:30 UTC on the 21st is still the 20th in Denver, and the Gregorian date whatever the phone's calendar.
+        let at = ISO8601DateFormatter().date(from: "2026-12-21T02:30:00Z")!
+        XCTAssertEqual(SyncTime.localDay(at, zone: TimeZone(identifier: "America/Denver")!), "2026-12-20")
+        XCTAssertEqual(SyncTime.localDay(at, zone: TimeZone(identifier: "UTC")!), "2026-12-21")
+    }
+
+    func testASyncThatStoredNothingIsNotAChange() async throws {
+        StubProtocol.handler = { req in
+            StubProtocol.path(req).hasSuffix("/user/") ? (200, ["user": ["person_id": 6]])
+                : (200, ["skipped": "recent", "samples_created": 0, "replaced": 0])
+        }
+        let skipped = try await AccountAPI.syncService(base: base, .oura)
+        XCTAssertEqual(skipped, Synced(message: "Already synced a moment ago.", changed: false))
+        StubProtocol.handler = { req in
+            StubProtocol.path(req).hasSuffix("/user/") ? (200, ["user": ["person_id": 6]]) : (200, ["samples_created": 0, "replaced": 4])
+        }
+        let replaced = try await AccountAPI.syncService(base: base, .oura)
+        XCTAssertTrue(replaced.changed, "a day's total replaced is new data too")
+    }
+
+    // MARK: Refresh (#50)
+
+    /// Answers by path, since Refresh asks the accounts at the same time.
+    private func route(_ answers: [String: (Int, Any)]) {
+        StubProtocol.handler = { req in answers[StubProtocol.path(req)] ?? (404, [:]) }
+    }
+    private func asked(_ path: String) -> [[String: Any]] { StubProtocol.seen.filter { $0.path == path }.map(\.body) }
+
+    func testRefreshSyncsTheConnectedAccountsAndReadsGarminThroughToday() async {
+        route(["/api/v1/user/": (200, ["user": ["person_id": 6]]),
+               "/api/v1/whoop/sync/": (200, ["samples_created": 3, "replaced": 0]),
+               "/api/v1/patient-records/garmin-key/": (200, ["can_save": true, "saved": true]),
+               "/api/v1/patient-records/sync-garmin/": (200, ["samples_created": 0, "duplicates_skipped": 9])])
+        let changed = await AccountAPI.pull(base: base, connected: [.whoop, .garmin], today: "2026-12-21")
+        XCTAssertTrue(changed)
+        XCTAssertTrue(asked("/api/v1/oura/sync/").isEmpty, "not connected: not asked")
+        XCTAssertEqual(asked("/api/v1/whoop/sync/").count, 1)
+        let garmin = asked("/api/v1/patient-records/sync-garmin/").first
+        XCTAssertEqual(garmin?["days"] as? Int, 2)
+        XCTAssertEqual(garmin?["end_date"] as? String, "2026-12-21")
+        XCTAssertNil(garmin?["api_key"])
+        XCTAssertEqual(garmin?["remember"] as? Bool, false)
+    }
+
+    func testRefreshLeavesGarminAloneWithoutASavedKey() async {
+        route(["/api/v1/patient-records/garmin-key/": (200, ["can_save": true, "saved": false])])
+        let changed = await AccountAPI.pull(base: base, connected: [.garmin])
+        XCTAssertFalse(changed)
+        XCTAssertEqual(StubProtocol.seen.map(\.path), ["/api/v1/patient-records/garmin-key/"])
+    }
+
+    func testRefreshAsksNothingOfAnAccountThatIsNotConnected() async {
+        // A disconnected Garmin is not read through a key that is still saved.
+        route(["/api/v1/patient-records/garmin-key/": (200, ["can_save": true, "saved": true])])
+        let changed = await AccountAPI.pull(base: base, connected: [])
+        XCTAssertFalse(changed)
+        XCTAssertTrue(StubProtocol.seen.isEmpty)
+    }
+
+    func testTwoRefreshesAtOnceAskAnAccountOnce() async {
+        route(["/api/v1/user/": (200, ["user": ["person_id": 6]]),
+               "/api/v1/whoop/sync/": (200, ["samples_created": 1])])
+        async let one = AccountAPI.pull(base: base, connected: [.whoop])
+        async let two = AccountAPI.pull(base: base, connected: [.whoop])
+        let both = await [one, two]
+        XCTAssertEqual(both.filter { $0 }.count, 1, "the one that asked reports the new value")
+        XCTAssertEqual(asked("/api/v1/whoop/sync/").count, 1)
+    }
+
+    func testRefreshIsNotBrokenByARefusedOrFailingSync() async {
+        route(["/api/v1/user/": (200, ["user": ["person_id": 6]]),
+               "/api/v1/oura/sync/": (429, ["detail": "Request was throttled."]),
+               "/api/v1/whoop/sync/": (200, ["samples_created": 1]),
+               "/api/v1/patient-records/garmin-key/": (403, [:])])
+        let changed = await AccountAPI.pull(base: base, connected: [.oura, .whoop])
+        XCTAssertTrue(changed, "WHOOP's new value still counts")
+    }
+
+    func testRefreshReadsAnAccountAtMostOnceInFiveMinutes() async {
+        route(["/api/v1/user/": (200, ["user": ["person_id": 6]]),
+               "/api/v1/whoop/sync/": (200, ["samples_created": 1]),
+               "/api/v1/patient-records/garmin-key/": (200, ["saved": true]),
+               "/api/v1/patient-records/sync-garmin/": (200, ["samples_created": 2])])
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func reads() -> Int { asked("/api/v1/whoop/sync/").count + asked("/api/v1/patient-records/sync-garmin/").count }
+        let first = await AccountAPI.pull(base: base, connected: [.whoop, .garmin], now: { start })
+        XCTAssertTrue(first); XCTAssertEqual(reads(), 2)
+        let again = await AccountAPI.pull(base: base, connected: [.whoop, .garmin], now: { start.addingTimeInterval(60) })
+        XCTAssertFalse(again); XCTAssertEqual(reads(), 2)
+        let later = await AccountAPI.pull(base: base, connected: [.whoop, .garmin], now: { start.addingTimeInterval(60 + AccountAPI.refreshEvery) })
+        XCTAssertTrue(later); XCTAssertEqual(reads(), 4)
+    }
+
+    func testAReadThatDidNotAnswerIsTriedAgainOnTheNextRefresh() async {
+        route(["/api/v1/user/": (200, ["user": ["person_id": 6]]),
+               "/api/v1/oura/sync/": (502, [:]),
+               "/api/v1/patient-records/garmin-key/": (200, ["saved": false])])
+        let failed = await AccountAPI.pull(base: base, connected: [.oura])
+        XCTAssertFalse(failed)
+        route(["/api/v1/user/": (200, ["user": ["person_id": 6]]),
+               "/api/v1/oura/sync/": (200, ["samples_created": 5]),
+               "/api/v1/patient-records/garmin-key/": (200, ["saved": false])])
+        let worked = await AccountAPI.pull(base: base, connected: [.oura])
+        XCTAssertTrue(worked)
+        XCTAssertEqual(asked("/api/v1/oura/sync/").count, 2)
+    }
+
+    func testConnectionsTellALapsedSessionFromAnAccountThatIsNotConnected() async {
+        route(["/api/v1/garmin/connection/": (200, ["configured": true, "connected": false]),
+               "/api/v1/oura/connection/": (200, ["configured": true, "connected": true, "last_sync_at": "2026-12-21T09:00:00+00:00"]),
+               "/api/v1/whoop/connection/": (503, [:])])
+        let some = await AccountAPI.connections(base: base)
+        XCTAssertTrue(some.signedIn)
+        XCTAssertEqual(some.status[.oura]?.connected, true)
+        XCTAssertNil(some.status[.whoop])
+        StubProtocol.handler = { _ in (403, ["detail": "Authentication credentials were not provided."]) }
+        let none = await AccountAPI.connections(base: base)
+        XCTAssertFalse(none.signedIn)
+        XCTAssertTrue(none.status.isEmpty)
+    }
+
+    // MARK: Last sync (#52)
+
+    func testTheLastSyncIsTheNewestTimeOfAConnectedAccount() {
+        let whoop = ConnectionStatus(connected: true, lastSyncAt: "2026-12-21T14:03:22.123456+00:00")
+        let oura = ConnectionStatus(connected: true, lastSyncAt: "2026-12-21T09:00:00+00:00")
+        let gone = ConnectionStatus(connected: false, lastSyncAt: "2026-12-21T23:00:00+00:00")
+        let never = ConnectionStatus(connected: true, lastSyncAt: nil)
+        let latest = SyncTime.latest([oura, whoop, gone, never])
+        XCTAssertEqual(latest.map { Int($0.timeIntervalSince1970) },
+                       Int(ISO8601DateFormatter().date(from: "2026-12-21T14:03:22Z")!.timeIntervalSince1970))
+        XCTAssertNil(SyncTime.latest([gone, never]))
+        XCTAssertNil(SyncTime.instant("yesterday")); XCTAssertNil(SyncTime.instant(nil))
+    }
+
+    func testAnAccountsLastSyncIsShownAsATimeNotAsSent() {
+        let line = ConnectionStatus(connected: true, lastSyncAt: "2026-12-21T14:03:22.123456+00:00").lastSyncLine
+        XCTAssertNotNil(line)
+        XCTAssertFalse(line!.contains("T14:03:22"), line!)
+        XCTAssertEqual(ConnectionStatus(connected: true, lastSyncAt: "not-a-time").lastSyncLine, "Last sync not-a-time")
+        XCTAssertNil(ConnectionStatus(connected: true).lastSyncLine)
+    }
+
+    func testTheSummarysDayIsReadAsWrittenNotAsAnInstant() {
+        // Midnight UTC is the evening before in Denver: the day must not move.
+        XCTAssertEqual(SyncTime.day("2026-12-21T00:00:00+00:00"), DateComponents(year: 2026, month: 12, day: 21))
+        XCTAssertNil(SyncTime.day(nil)); XCTAssertNil(SyncTime.day("soon")); XCTAssertNil(SyncTime.day("2026-13-41T00:00"))
+        XCTAssertNotNil(SyncTime.shownDay("2026-12-21T00:00:00+00:00"))
     }
 
     func testABlankKeyLeavesItOutSoPromopUsesTheSavedOne() async throws {

@@ -76,6 +76,10 @@ struct PromopMetricsView: View {
     @State private var workoutsError: String?
     @State private var workoutTips: WorkoutInsights?
     @State private var tipsTask: Task<Void, Never>?
+    /// When a connected account was last read (a real time), and why Refresh could not read them when it could not.
+    @State private var lastSync: Date?
+    @State private var refreshNote: String?
+    @State private var refreshTask: Task<Void, Never>?
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
@@ -118,12 +122,12 @@ struct PromopMetricsView: View {
             .navigationTitle("Wearables")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .principal) { PhrameTitle() } }
-            .refreshable { await load() }
-            .task { await load() }
+            .refreshable { await runRefresh() }
+            .task { await runRefresh() }
             .onDisappear { tipsTask?.cancel() }
             // Tips from one account never show for another.
-            .onChange(of: model.host) { clearTips() }
-            .onChange(of: model.connected) { clearTips() }
+            .onChange(of: model.host) { clearTips(); lastSync = nil; refreshNote = nil }
+            .onChange(of: model.connected) { clearTips(); lastSync = nil; refreshNote = nil }
             .sheet(item: $picked) { MetricDetail(spec: $0.spec, metric: $0.metric) }
         }
         .navigationViewStyle(.stack)
@@ -144,9 +148,12 @@ struct PromopMetricsView: View {
 
     private func header(_ s: Summary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            if let raw = s.lastSyncAt, let d = ISO8601DateFormatter().date(from: raw) ??
-                ISO8601DateFormatter.fractional.date(from: raw) {
-                Text("Last sync \(d.formatted(date: .abbreviated, time: .shortened))").font(.subheadline)
+            if let refreshNote { Text(refreshNote).font(.caption).foregroundColor(.secondary) }
+            // When an account was last read (a real time), then the day the figures run to.
+            if let lastSync { Text("Last sync \(SyncTime.shown(lastSync))").font(.subheadline) }
+            if let day = SyncTime.shownDay(s.lastSyncAt) {
+                Text("Data through \(day)").font(lastSync == nil ? .subheadline : .caption)
+                    .foregroundColor(lastSync == nil ? .primary : .secondary)
             }
             if let c = s.coverageRatio {
                 Text("Coverage \((c * 100).formatted(.number.precision(.fractionLength(0))))% of the last 30 days")
@@ -154,6 +161,43 @@ struct PromopMetricsView: View {
             }
         }
     }
+
+    /// One refresh at a time, in a task of its own: a pull while one runs waits for that one, and neither
+    /// SwiftUI ending the gesture's task (it does when the view updates) nor leaving the tab stops the reads
+    /// half way, which would only have them asked for again.
+    @MainActor private func runRefresh() async {
+        if let running = refreshTask { await running.value; return }
+        let task = Task { @MainActor in await refresh() }
+        refreshTask = task
+        await task.value
+        refreshTask = nil
+    }
+
+    /// Pull-to-refresh, and each showing: shows what Promop has, then brings the record up to date and shows
+    /// that. Promop reads Oura only every few hours and WHOOP only when asked, and Garmin sends a day when it
+    /// chooses to, so re-reading the summary alone never brought today in. Each connected account is asked
+    /// for now (each at most once in five minutes, so coming back to the tab costs three small reads).
+    @MainActor private func refresh() async {
+        await load()   // at once: an account that is slow to answer must not hold what is already there
+        // The accounts are read with the web session; a phone connected with a code has none.
+        guard let base = AccountAPI.normalized(model.host), model.accountEmail != nil else { return }
+        let before = await AccountAPI.connections(base: base)
+        refreshNote = before.signedIn ? nil
+            : "Your connected devices were not read: the sign-in here has expired. Sign out and sign in again."
+        guard before.signedIn else { return }   // the last time known stays on screen
+        lastSync = SyncTime.latest(Array(before.status.values))
+        let connected = Set(before.status.filter { $0.value.connected }.keys)
+        guard await AccountAPI.pull(base: base, connected: connected) else { return }
+        let after = await AccountAPI.connections(base: base)   // their sync times moved
+        if after.signedIn { lastSync = SyncTime.latest(Array(after.status.values)) }
+        await load()
+        // Promop works the 30-day figures out again on a worker just after it stores new values.
+        try? await Task.sleep(nanoseconds: Self.deriveWait)
+        await load()
+    }
+
+    /// How long Promop is given to work the 30-day figures out again after a sync stored something.
+    private static let deriveWait: UInt64 = 5_000_000_000
 
     private func load() async {
         loading = true; defer { loading = false }
@@ -200,12 +244,6 @@ struct PromopMetricsView: View {
     private static func fetchWorkouts(host: String) async -> Result<[Workout], Error> {
         do { return .success(try await PromopAPI.workouts(host: host)) } catch { return .failure(error) }
     }
-}
-
-private extension ISO8601DateFormatter {
-    static let fractional: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
-    }()
 }
 
 private struct PromopTile: View {

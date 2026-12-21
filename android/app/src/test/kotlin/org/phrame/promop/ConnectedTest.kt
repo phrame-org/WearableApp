@@ -1,5 +1,7 @@
 package org.phrame.promop
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -8,6 +10,10 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
 
 class ConnectedTest {
     private lateinit var server: MockWebServer
@@ -65,7 +71,7 @@ class ConnectedTest {
     @Test fun syncNamesTheOwnRecordAndReportsNewValues() = runTest {
         reply(200, """{"user":{"person_id":null,"own_patient_person_id":6}}""")
         reply(200, """{"samples_created":12}""")
-        assertEquals("Synced from WHOOP: 12 new values.", api.syncService(base, Service.WHOOP))
+        assertEquals(Synced("Synced from WHOOP: 12 new values.", changed = true), api.syncService(base, Service.WHOOP))
         server.takeRequest()
         val r = server.takeRequest()
         assertEquals("/api/v1/whoop/sync/", r.path)
@@ -74,7 +80,9 @@ class ConnectedTest {
 
     @Test fun garminHistoryIsReadWithThePatientsKeyForTheChosenDays() = runTest {
         reply(200, """{"samples_created":42,"duplicates_skipped":3,"replaced":0,"start_date":"2026-09-15","end_date":"2026-12-13","datasets_failed":["hrv"],"key_saved":true}""")
-        val text = api.garminHistory(base, "  my-key-123  ", remember = true, days = 90)
+        val read = api.garminHistory(base, "  my-key-123  ", remember = true, days = 90, today = LocalDate.of(2026, 12, 13))
+        val text = read.message
+        assertTrue(read.changed)
         assertTrue(text.contains("42 new values") && text.contains("3 already there") && text.contains("2026-09-15 to 2026-12-13"))
         assertTrue(text.contains("did not return HRV") && text.contains("saved for next time"))
         val r = server.takeRequest()
@@ -82,6 +90,148 @@ class ConnectedTest {
         val body = JSONObject(r.body.readUtf8())
         assertEquals("my-key-123", body.getString("api_key"))
         assertEquals(90, body.getInt("days")); assertTrue(body.getBoolean("remember"))
+        // The phone's own date, as the website sends: left out, Promop stops at yesterday (#51).
+        assertEquals("2026-12-13", body.getString("end_date"))
+    }
+
+    @Test fun aSyncThatStoredNothingIsNotAChange() = runTest {
+        reply(200, """{"user":{"person_id":6}}""")
+        reply(200, """{"skipped":"recent","samples_created":0,"replaced":0,"last_sync_at":"2026-12-21T14:00:00+00:00"}""")
+        assertEquals(Synced("Already synced a moment ago.", changed = false), api.syncService(base, Service.OURA))
+        reply(200, """{"user":{"person_id":6}}""")
+        reply(200, """{"samples_created":0,"replaced":4}""")
+        assertTrue(api.syncService(base, Service.OURA).changed)   // a day's total replaced is new data too
+    }
+
+    // Refresh (#50)
+
+    /** Answers by path, since Refresh asks the accounts at the same time; keeps what was asked. */
+    private fun route(answers: Map<String, MockResponse>): MutableList<Pair<String, String>> {
+        val asked = java.util.Collections.synchronizedList(mutableListOf<Pair<String, String>>())
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                asked += request.path!! to request.body.readUtf8()
+                return answers[request.path] ?: MockResponse().setResponseCode(404)
+            }
+        }
+        return asked
+    }
+    private fun ok(body: String) = MockResponse().setResponseCode(200).setBody(body)
+
+    @Test fun refreshSyncsTheConnectedAccountsAndReadsGarminThroughToday() = runTest {
+        val asked = route(mapOf(
+            "/api/v1/user/" to ok("""{"user":{"person_id":6}}"""),
+            "/api/v1/whoop/sync/" to ok("""{"samples_created":3,"replaced":0}"""),
+            "/api/v1/patient-records/garmin-key/" to ok("""{"can_save":true,"saved":true}"""),
+            "/api/v1/patient-records/sync-garmin/" to ok("""{"samples_created":0,"duplicates_skipped":9,"replaced":0}"""),
+        ))
+        assertTrue(api.pull(base, setOf(Service.WHOOP, Service.GARMIN), today = LocalDate.of(2026, 12, 21)))
+        assertFalse(asked.any { it.first == "/api/v1/oura/sync/" })   // not connected: not asked
+        assertTrue(asked.any { it.first == "/api/v1/whoop/sync/" })
+        val garmin = JSONObject(asked.single { it.first == "/api/v1/patient-records/sync-garmin/" }.second)
+        assertEquals(2, garmin.getInt("days")); assertEquals("2026-12-21", garmin.getString("end_date"))
+        assertFalse(garmin.has("api_key")); assertFalse(garmin.getBoolean("remember"))
+    }
+
+    @Test fun refreshLeavesGarminAloneWithoutASavedKey() = runTest {
+        val asked = route(mapOf("/api/v1/patient-records/garmin-key/" to ok("""{"can_save":true,"saved":false}""")))
+        assertFalse(api.pull(base, setOf(Service.GARMIN)))
+        assertEquals(listOf("/api/v1/patient-records/garmin-key/"), asked.map { it.first })
+    }
+
+    @Test fun refreshAsksNothingOfAnAccountThatIsNotConnected() = runTest {
+        // A disconnected Garmin is not read through a key that is still saved.
+        val asked = route(mapOf("/api/v1/patient-records/garmin-key/" to ok("""{"can_save":true,"saved":true}""")))
+        assertFalse(api.pull(base, emptySet()))
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test fun twoRefreshesAtOnceAskAnAccountOnce() = runTest {
+        val asked = route(mapOf(
+            "/api/v1/user/" to ok("""{"user":{"person_id":6}}"""),
+            "/api/v1/whoop/sync/" to ok("""{"samples_created":1}""").setBodyDelay(300, java.util.concurrent.TimeUnit.MILLISECONDS),
+        ))
+        val both = kotlinx.coroutines.coroutineScope {
+            listOf(async { api.pull(base, setOf(Service.WHOOP)) }, async { api.pull(base, setOf(Service.WHOOP)) }).awaitAll()
+        }
+        assertEquals(listOf(false, true), both.sorted())   // the one that asked reports the new value
+        assertEquals(1, asked.count { it.first == "/api/v1/whoop/sync/" })
+    }
+
+    @Test fun anAnswerThisAppCannotReadDoesNotBreakRefresh() = runTest {
+        route(mapOf(
+            "/api/v1/user/" to ok("""{"user":{"person_id":"six"}}"""),
+            "/api/v1/patient-records/garmin-key/" to ok("""{"saved":true}"""),
+            "/api/v1/patient-records/sync-garmin/" to ok("""{"samples_created":2}"""),
+        ))
+        assertTrue(api.pull(base, setOf(Service.OURA, Service.GARMIN)))   // Garmin's values still count
+    }
+
+    @Test fun refreshIsNotBrokenByARefusedOrFailingSync() = runTest {
+        route(mapOf(
+            "/api/v1/user/" to ok("""{"user":{"person_id":6}}"""),
+            "/api/v1/oura/sync/" to MockResponse().setResponseCode(429).setBody("""{"detail":"Request was throttled."}"""),
+            "/api/v1/whoop/sync/" to ok("""{"samples_created":1}"""),
+            "/api/v1/patient-records/garmin-key/" to MockResponse().setResponseCode(403).setBody("{}"),
+        ))
+        assertTrue(api.pull(base, setOf(Service.OURA, Service.WHOOP)))   // WHOOP's new value still counts
+    }
+
+    @Test fun refreshReadsAnAccountAtMostOnceInFiveMinutes() = runTest {
+        var clock = 1_000_000L
+        api = PromopApi(MemoryStore(), now = { clock })
+        val asked = route(mapOf(
+            "/api/v1/user/" to ok("""{"user":{"person_id":6}}"""),
+            "/api/v1/whoop/sync/" to ok("""{"samples_created":1}"""),
+            "/api/v1/patient-records/garmin-key/" to ok("""{"can_save":true,"saved":true}"""),
+            "/api/v1/patient-records/sync-garmin/" to ok("""{"samples_created":2}"""),
+        ))
+        fun reads() = asked.count { it.first == "/api/v1/patient-records/sync-garmin/" || it.first == "/api/v1/whoop/sync/" }
+        val both = setOf(Service.WHOOP, Service.GARMIN)
+        assertTrue(api.pull(base, both)); assertEquals(2, reads())
+        clock += 60_000
+        assertFalse(api.pull(base, both)); assertEquals(2, reads())
+        clock += PromopApi.REFRESH_EVERY_MS
+        assertTrue(api.pull(base, both)); assertEquals(4, reads())
+    }
+
+    @Test fun aReadThatDidNotAnswerIsTriedAgainOnTheNextRefresh() = runTest {
+        val answers = mutableMapOf(
+            "/api/v1/user/" to ok("""{"user":{"person_id":6}}"""),
+            "/api/v1/oura/sync/" to MockResponse().setResponseCode(502).setBody("{}"),
+            "/api/v1/patient-records/garmin-key/" to ok("""{"saved":false}"""),
+        )
+        val asked = route(answers)
+        assertFalse(api.pull(base, setOf(Service.OURA)))
+        answers["/api/v1/oura/sync/"] = ok("""{"samples_created":5}""")
+        assertTrue(api.pull(base, setOf(Service.OURA)))
+        assertEquals(2, asked.count { it.first == "/api/v1/oura/sync/" })
+    }
+
+    // Last sync (#52)
+
+    @Test fun theLastSyncIsTheNewestTimeOfAConnectedAccount() {
+        val whoop = ConnectionStatus(connected = true, lastSyncAt = "2026-12-21T14:03:22.123456+00:00")
+        val oura = ConnectionStatus(connected = true, lastSyncAt = "2026-12-21T09:00:00+00:00")
+        val gone = ConnectionStatus(connected = false, lastSyncAt = "2026-12-21T23:00:00+00:00")
+        val never = ConnectionStatus(connected = true, lastSyncAt = null)
+        assertEquals(Instant.parse("2026-12-21T14:03:22.123456Z"), latestSync(listOf(oura, whoop, gone, never)))
+        assertNull(latestSync(listOf(gone, never)))
+        assertNull(syncInstant("yesterday")); assertNull(syncInstant(null))
+    }
+
+    @Test fun aSyncTimeIsShownInThePhonesZone() {
+        val shown = Instant.parse("2026-12-21T02:30:00Z").shownAsSyncTime(ZoneId.of("America/Denver"), Locale.US)
+        assertTrue(shown, shown.contains("Dec 20, 2026") && shown.contains("7:30"))
+        assertEquals("Last sync not-a-time", ConnectionStatus(connected = true, lastSyncAt = "not-a-time").lastSyncLine())
+        assertNull(ConnectionStatus(connected = true).lastSyncLine())
+    }
+
+    @Test fun theSummarysDayIsReadAsWrittenNotAsAnInstant() {
+        // Midnight UTC is the evening before in Denver: the day must not move.
+        assertEquals(LocalDate.of(2026, 12, 21), Summary("2026-12-21T00:00:00+00:00", null, emptyMap()).dataThrough)
+        assertNull(Summary(null, null, emptyMap()).dataThrough)
+        assertNull(Summary("soon", null, emptyMap()).dataThrough)
     }
 
     @Test fun aBlankKeyLeavesItOutSoPromopUsesTheSavedOne() = runTest {
