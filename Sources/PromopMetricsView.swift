@@ -188,10 +188,13 @@ struct PromopMetricsView: View {
         guard before.signedIn else { return }   // the last time known stays on screen
         lastSync = SyncTime.latest(Array(before.status.values))
         let connected = Set(before.status.filter { $0.value.connected }.keys)
-        guard await AccountAPI.pull(base: base, connected: connected) else { return }
-        let after = await AccountAPI.connections(base: base)   // their sync times moved
+        let pulled = await AccountAPI.pull(base: base, connected: connected)
+        // An account that answered was read just now, new values or not: the times moved.
+        guard pulled.asked else { return }
+        let after = await AccountAPI.connections(base: base)
         if after.signedIn { lastSync = SyncTime.latest(Array(after.status.values)) }
         await load()
+        guard pulled.changed else { return }
         // Promop works the 30-day figures out again on a worker just after it stores new values.
         try? await Task.sleep(nanoseconds: Self.deriveWait)
         await load()

@@ -230,11 +230,12 @@ extension AccountAPI {
     /// hours, WHOOP when asked, and Garmin when Garmin pushes. Oura and WHOOP are synced; Garmin's last
     /// `refreshGarminDays` days are read if a key is saved (without one only Garmin's own push brings its
     /// days). Each at most once in `refreshEvery`, so pulling again does not spend Promop's 20 reads an
-    /// hour. True when something new was stored. A lapsed web session, a rate limit or a service being
-    /// down is not an error here: the caller shows what Promop has either way.
+    /// hour. An account that answered was read as of now, new values or not, so its "last sync" has moved
+    /// (`asked`). A lapsed web session, a rate limit or a service being down is not an error here: the
+    /// caller shows what Promop has either way.
     static func pull(base: String, connected: Set<WearableService>, today: String = SyncTime.localDay(),
-                     now: @escaping @Sendable () -> Date = { Date() }) async -> Bool {
-        await withTaskGroup(of: Bool.self) { group in
+                     now: @escaping @Sendable () -> Date = { Date() }) async -> Pulled {
+        await withTaskGroup(of: Synced?.self) { group in
             for s in connected {
                 guard let turn = PullLog.shared.claim(s, base: base, now: now()) else { continue }
                 group.addTask {
@@ -247,14 +248,23 @@ extension AccountAPI {
                     }
                     // A read that did not answer is tried again next time.
                     if read == nil { PullLog.shared.release(s, base: base, turn: turn) }
-                    return read?.changed == true
+                    return read
                 }
             }
-            var changed = false
-            for await one in group { changed = changed || one }
-            return changed
+            var pulled = Pulled()
+            for await read in group {
+                pulled.asked = pulled.asked || read != nil
+                pulled.changed = pulled.changed || read?.changed == true
+            }
+            return pulled
         }
     }
+}
+
+/// What a refresh did: whether any account answered (`asked`), and whether one stored something new.
+struct Pulled: Equatable {
+    var asked = false
+    var changed = false
 }
 
 /// When Refresh last asked for each account on each server.

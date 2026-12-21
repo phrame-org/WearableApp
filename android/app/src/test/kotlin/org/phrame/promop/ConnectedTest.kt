@@ -125,7 +125,7 @@ class ConnectedTest {
             "/api/v1/patient-records/garmin-key/" to ok("""{"can_save":true,"saved":true}"""),
             "/api/v1/patient-records/sync-garmin/" to ok("""{"samples_created":0,"duplicates_skipped":9,"replaced":0}"""),
         ))
-        assertTrue(api.pull(base, setOf(Service.WHOOP, Service.GARMIN), today = LocalDate.of(2026, 12, 21)))
+        assertTrue(api.pull(base, setOf(Service.WHOOP, Service.GARMIN), today = LocalDate.of(2026, 12, 21)).changed)
         assertFalse(asked.any { it.first == "/api/v1/oura/sync/" })   // not connected: not asked
         assertTrue(asked.any { it.first == "/api/v1/whoop/sync/" })
         val garmin = JSONObject(asked.single { it.first == "/api/v1/patient-records/sync-garmin/" }.second)
@@ -135,14 +135,14 @@ class ConnectedTest {
 
     @Test fun refreshLeavesGarminAloneWithoutASavedKey() = runTest {
         val asked = route(mapOf("/api/v1/patient-records/garmin-key/" to ok("""{"can_save":true,"saved":false}""")))
-        assertFalse(api.pull(base, setOf(Service.GARMIN)))
+        assertFalse(api.pull(base, setOf(Service.GARMIN)).changed)
         assertEquals(listOf("/api/v1/patient-records/garmin-key/"), asked.map { it.first })
     }
 
     @Test fun refreshAsksNothingOfAnAccountThatIsNotConnected() = runTest {
         // A disconnected Garmin is not read through a key that is still saved.
         val asked = route(mapOf("/api/v1/patient-records/garmin-key/" to ok("""{"can_save":true,"saved":true}""")))
-        assertFalse(api.pull(base, emptySet()))
+        assertFalse(api.pull(base, emptySet()).changed)
         assertTrue(asked.isEmpty())
     }
 
@@ -152,7 +152,7 @@ class ConnectedTest {
             "/api/v1/whoop/sync/" to ok("""{"samples_created":1}""").setBodyDelay(300, java.util.concurrent.TimeUnit.MILLISECONDS),
         ))
         val both = kotlinx.coroutines.coroutineScope {
-            listOf(async { api.pull(base, setOf(Service.WHOOP)) }, async { api.pull(base, setOf(Service.WHOOP)) }).awaitAll()
+            listOf(async { api.pull(base, setOf(Service.WHOOP)).changed }, async { api.pull(base, setOf(Service.WHOOP)).changed }).awaitAll()
         }
         assertEquals(listOf(false, true), both.sorted())   // the one that asked reports the new value
         assertEquals(1, asked.count { it.first == "/api/v1/whoop/sync/" })
@@ -164,7 +164,7 @@ class ConnectedTest {
             "/api/v1/patient-records/garmin-key/" to ok("""{"saved":true}"""),
             "/api/v1/patient-records/sync-garmin/" to ok("""{"samples_created":2}"""),
         ))
-        assertTrue(api.pull(base, setOf(Service.OURA, Service.GARMIN)))   // Garmin's values still count
+        assertTrue(api.pull(base, setOf(Service.OURA, Service.GARMIN)).changed)   // Garmin's values still count
     }
 
     @Test fun refreshIsNotBrokenByARefusedOrFailingSync() = runTest {
@@ -174,7 +174,7 @@ class ConnectedTest {
             "/api/v1/whoop/sync/" to ok("""{"samples_created":1}"""),
             "/api/v1/patient-records/garmin-key/" to MockResponse().setResponseCode(403).setBody("{}"),
         ))
-        assertTrue(api.pull(base, setOf(Service.OURA, Service.WHOOP)))   // WHOOP's new value still counts
+        assertTrue(api.pull(base, setOf(Service.OURA, Service.WHOOP)).changed)   // WHOOP's new value still counts
     }
 
     @Test fun refreshReadsAnAccountAtMostOnceInFiveMinutes() = runTest {
@@ -188,11 +188,11 @@ class ConnectedTest {
         ))
         fun reads() = asked.count { it.first == "/api/v1/patient-records/sync-garmin/" || it.first == "/api/v1/whoop/sync/" }
         val both = setOf(Service.WHOOP, Service.GARMIN)
-        assertTrue(api.pull(base, both)); assertEquals(2, reads())
+        assertTrue(api.pull(base, both).changed); assertEquals(2, reads())
         clock += 60_000
-        assertFalse(api.pull(base, both)); assertEquals(2, reads())
+        assertFalse(api.pull(base, both).changed); assertEquals(2, reads())
         clock += PromopApi.REFRESH_EVERY_MS
-        assertTrue(api.pull(base, both)); assertEquals(4, reads())
+        assertTrue(api.pull(base, both).changed); assertEquals(4, reads())
     }
 
     @Test fun aReadThatDidNotAnswerIsTriedAgainOnTheNextRefresh() = runTest {
@@ -202,9 +202,9 @@ class ConnectedTest {
             "/api/v1/patient-records/garmin-key/" to ok("""{"saved":false}"""),
         )
         val asked = route(answers)
-        assertFalse(api.pull(base, setOf(Service.OURA)))
+        assertFalse(api.pull(base, setOf(Service.OURA)).changed)
         answers["/api/v1/oura/sync/"] = ok("""{"samples_created":5}""")
-        assertTrue(api.pull(base, setOf(Service.OURA)))
+        assertTrue(api.pull(base, setOf(Service.OURA)).changed)
         assertEquals(2, asked.count { it.first == "/api/v1/oura/sync/" })
     }
 
@@ -218,6 +218,20 @@ class ConnectedTest {
         assertEquals(Instant.parse("2026-12-21T14:03:22.123456Z"), latestSync(listOf(oura, whoop, gone, never)))
         assertNull(latestSync(listOf(gone, never)))
         assertNull(syncInstant("yesterday")); assertNull(syncInstant(null))
+    }
+
+    @Test fun aRefreshThatFoundNothingNewStillReadTheAccount() = runTest {
+        // Promop read the account as of now, so its "last sync" moved: the screen reads the times again (#54).
+        route(mutableMapOf(
+            "/api/v1/user/" to ok("""{"user":{"person_id":6}}"""),
+            "/api/v1/oura/sync/" to ok("""{"samples_created":0,"replaced":0,"last_sync_at":"2026-12-21T16:00:00+00:00"}"""),
+            "/api/v1/whoop/sync/" to MockResponse().setResponseCode(503).setBody("""{"error":"down"}"""),
+        ))
+        assertEquals(Pulled(asked = true, changed = false), api.pull(base, setOf(Service.OURA)))
+        // Asked within the last five minutes: nothing was asked, so there is nothing to read again.
+        assertEquals(Pulled(asked = false, changed = false), api.pull(base, setOf(Service.OURA)))
+        // Nor when the account did not answer.
+        assertEquals(Pulled(asked = false, changed = false), api.pull(base, setOf(Service.WHOOP)))
     }
 
     @Test fun garminsTimeIsItsLastPush() = runTest {
