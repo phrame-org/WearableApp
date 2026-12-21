@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
@@ -144,6 +145,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = Service.GARMIN
         viewModelScope.launch {
             busy(s, true); say(s, "Reading $days days from Garmin Connect. This can take a minute or two.")
+            // Promop works the figures out again before it answers this one, so one reading is enough.
             try { say(s, api.garminHistory(base, apiKey, remember, days).message); refreshServices(); load() }
             catch (e: ApiException) { say(s, e.message) } finally { busy(s, false) }
         }
@@ -157,8 +159,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 catch (e: ApiException) { say(s, e.message); null } finally { busy(s, false) }
             if (changed != null) {
                 refreshServices()
-                loading = true
-                try { readAfterSync(base, changed) } finally { loading = false }
+                whileLoading { readAfterSync(base, changed) }
             }
         }
     }
@@ -230,38 +231,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** How many reads are under way: `loading` is on while any is, so one ending does not hide another. */
+    private var loads = 0
+    private suspend fun whileLoading(block: suspend () -> Unit) {
+        loads++; loading = true
+        try { block() } finally { if (--loads == 0) loading = false }
+    }
+
     /** Shows what Promop has now. */
     fun load() {
         val base = baseUrl ?: return
-        viewModelScope.launch {
-            loading = true
-            try { read(base) } finally { loading = false }
-        }
+        viewModelScope.launch { whileLoading { read(base) } }
     }
 
+    private var refreshJob: Job? = null
+
     /**
-     * The Refresh button, and the first showing: brings the record up to date, then shows it. Promop reads
-     * Oura only every few hours and WHOOP only when asked, and Garmin sends a day when it chooses to, so
-     * re-reading the summary alone never brought today in. Each connected account is asked for now.
+     * The Refresh button, and the first showing: shows what Promop has, then brings the record up to date
+     * and shows that. Promop reads Oura only every few hours and WHOOP only when asked, and Garmin sends a
+     * day when it chooses to, so re-reading the summary alone never brought today in. Each connected
+     * account is asked for now. One at a time: a second tap while one runs does nothing.
      */
     fun refresh() {
         val base = baseUrl ?: return
-        if (loading) return
-        viewModelScope.launch {
-            loading = true; refreshNote = ""
-            try {
-                // A first showing fills the screen before the slower reads; a Refresh already has one.
-                val shown = summary != null
-                if (!shown) read(base)
+        if (refreshJob?.isActive == true) return
+        refreshJob = viewModelScope.launch {
+            whileLoading {
+                refreshNote = ""
+                read(base)   // at once: an account that is slow to answer must not hold what is already there
                 // The accounts are read with the web session, which lapses; the summary needs only the phone's token.
                 val signedIn = readServices(base)
                 if (!signedIn && store.email != null) refreshNote = "Your connected devices were not read: the sign-in here has expired. Sign out and sign in again."
-                val changed = signedIn && api.pull(base, services.filterValues { it.connected }.keys)
-                if (changed) readServices(base)   // their sync times moved
-                if (shown || changed) readAfterSync(base, changed)
-            } finally { loading = false }
+                if (signedIn && api.pull(base, services.filterValues { it.connected }.keys)) {
+                    readServices(base)   // their sync times moved
+                    readAfterSync(base, changed = true)
+                }
+            }
         }
     }
+
+    /** Another account is another record: a refresh under way for the last one stops, and its notes go. */
+    private fun forgetRefresh() { refreshJob?.cancel(); refreshNote = ""; loadError = "" }
 
     /** Shows the record after a sync. Promop works the 30-day figures out again on a worker just after it
      *  stores new values, so when it did ([changed]) the record is read once more a little later. */
@@ -348,7 +358,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 api.deleteAccount(base)
                 HealthSyncWorker.cancel(getApplication())
                 summary = null; workouts = emptyList(); workoutsError = ""; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
-                tips.clear()   // tips from one account never show for another
+                tips.clear(); forgetRefresh()   // tips and notes from one account never show for another
                 email = ""
             } catch (e: ApiException) { error = e.message.orEmpty() } finally { working = false }
         }
@@ -356,12 +366,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun signOut() {
         val base = baseUrl ?: return
-        tips.clear()   // tips from one account never show for another
+        tips.clear(); forgetRefresh()   // tips and notes from one account never show for another
         viewModelScope.launch {
             HealthSyncWorker.cancel(getApplication())
             api.signOut(base)
             summary = null; workouts = emptyList(); workoutsError = ""; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
-            tips.clear()   // tips from one account never show for another
+            tips.clear(); forgetRefresh()   // tips and notes from one account never show for another
         }
     }
 }

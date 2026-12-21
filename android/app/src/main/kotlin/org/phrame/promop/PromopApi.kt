@@ -290,10 +290,10 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null,
      * Promop reads Garmin while this waits, so it can take a minute or two.
      */
     suspend fun garminHistory(base: String, apiKey: String?, remember: Boolean, days: Int,
-                              today: LocalDate = LocalDate.now()): Synced {
+                              today: LocalDate = LocalDate.now(), readSeconds: Long = 300): Synced {
         val body = JSONObject().put("days", days).put("remember", remember).put("end_date", today.toString())
         if (!apiKey.isNullOrBlank()) body.put("api_key", apiKey.trim())
-        val r = send(base, "/api/v1/patient-records/sync-garmin/", "POST", body, readSeconds = 300)
+        val r = send(base, "/api/v1/patient-records/sync-garmin/", "POST", body, readSeconds = readSeconds)
         if (r.code != 200) throw ApiException(failure(r.body, r.code), r.code)
         val j = r.json()
         val created = j?.optInt("samples_created", 0) ?: 0
@@ -311,28 +311,44 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null,
         }, created > 0 || (j?.optInt("replaced", 0) ?: 0) > 0)
     }
 
-    /** When Refresh last had each account read, so tapping it again does not spend Promop's 20 reads an hour. */
+    /** When Refresh last asked for each account, so tapping it again does not spend Promop's 20 reads an hour. */
     private val pulledAt = java.util.concurrent.ConcurrentHashMap<Service, Long>()
 
+    /** Takes [s]'s turn, unless it had one in the last [REFRESH_EVERY_MS]. A read still under way counts,
+     *  so two Refreshes never ask twice. The turn's time, or null. */
+    private fun claim(s: Service): Long? {
+        val t = now()
+        var mine = false
+        pulledAt.compute(s) { _, last -> if (last != null && t - last < REFRESH_EVERY_MS) last else { mine = true; t } }
+        return if (mine) t else null
+    }
+
     /**
-     * Refresh: asks Promop to read every connected account now, since it only reads Oura every few hours,
-     * WHOOP when asked, and Garmin when Garmin pushes. Oura and WHOOP in [connected] are synced, and
-     * Garmin's last [REFRESH_GARMIN_DAYS] days are read through a saved key; each at most once in
-     * [REFRESH_EVERY_MS]. True when something new was stored. A lapsed web session, a rate limit or a
-     * service being down is not an error here: the caller shows what Promop has either way.
+     * Refresh: asks Promop to read each of the [connected] accounts now, since it only reads Oura every
+     * few hours, WHOOP when asked, and Garmin when Garmin pushes. Oura and WHOOP are synced; Garmin's last
+     * [REFRESH_GARMIN_DAYS] days are read if a key is saved (without one only Garmin's own push brings
+     * its days). Each at most once in [REFRESH_EVERY_MS]. True when something new was stored. A lapsed web
+     * session, a rate limit or a service being down is not an error here: the caller shows what Promop
+     * has either way.
      */
     suspend fun pull(base: String, connected: Set<Service>, today: LocalDate = LocalDate.now()): Boolean = coroutineScope {
-        Service.values().filter { s -> pulledAt[s]?.let { now() - it < REFRESH_EVERY_MS } != true }.map { s ->
+        connected.mapNotNull { s -> claim(s)?.let { s to it } }.map { (s, turn) ->
             async {
+                var read: Synced? = null
                 try {
-                    val read = when {
-                        s.hasSync -> if (s in connected) syncService(base, s) else null
-                        garminKey(base).saved -> garminHistory(base, null, false, REFRESH_GARMIN_DAYS, today)
+                    read = when {
+                        s.hasSync -> syncService(base, s)
+                        garminKey(base).saved -> garminHistory(base, null, false, REFRESH_GARMIN_DAYS, today, REFRESH_GARMIN_SECONDS)
                         else -> null
                     }
-                    if (read != null) pulledAt[s] = now()   // only a read that answered starts the wait
-                    read?.changed == true
-                } catch (_: ApiException) { false }
+                } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Not read: the summary is shown as it is.
+                } finally {
+                    if (read == null) pulledAt.remove(s, turn)   // a read that did not answer is tried again next time
+                }
+                read?.changed == true
             }
         }.awaitAll().any { it }
     }
@@ -394,6 +410,8 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null,
         const val DEFAULT_HOST = "https://promop.phrame.org"
         /** What Refresh reads from Garmin: today, and yesterday now that its day is whole. */
         const val REFRESH_GARMIN_DAYS = 2
+        /** Two days take seconds; a Refresh does not wait the minutes a 90-day read is given. */
+        const val REFRESH_GARMIN_SECONDS = 45L
         /** As long as Promop itself answers "read a moment ago" for Oura and WHOOP. */
         const val REFRESH_EVERY_MS = 5 * 60 * 1000L
 

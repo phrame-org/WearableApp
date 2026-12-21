@@ -149,10 +149,10 @@ extension AccountAPI {
     /// left out, Promop stops at yesterday). With no `apiKey` the one Promop saved is used. Promop reads
     /// Garmin while this waits, so it can take a minute or two.
     static func garminHistory(base: String, apiKey: String?, remember: Bool, days: Int,
-                              today: String = SyncTime.localDay()) async throws -> Synced {
+                              today: String = SyncTime.localDay(), timeout: TimeInterval = 300) async throws -> Synced {
         var body: [String: Any] = ["days": days, "remember": remember, "end_date": today]
         if let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty { body["api_key"] = key }
-        let (data, code) = try await send(base, "/api/v1/patient-records/sync-garmin/", method: "POST", body: body, timeout: 300)
+        let (data, code) = try await send(base, "/api/v1/patient-records/sync-garmin/", method: "POST", body: body, timeout: timeout)
         guard code == 200 else { throw AccountError.message(failure(data, code)) }
         let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         let created = o?["samples_created"] as? Int ?? 0
@@ -208,33 +208,33 @@ extension AccountAPI {
 
     /// What Refresh reads from Garmin: today, and yesterday now that its day is whole.
     static let refreshGarminDays = 2
+    /// Two days take seconds; a refresh does not wait the minutes a 90-day read is given.
+    static let refreshGarminTimeout: TimeInterval = 45
     /// As long as Promop itself answers "read a moment ago" for Oura and WHOOP.
     static let refreshEvery: TimeInterval = 5 * 60
 
-    /// Refresh: asks Promop to read every connected account now, since it only reads Oura every few hours,
-    /// WHOOP when asked, and Garmin when Garmin pushes. Oura and WHOOP in `connected` are synced, and
-    /// Garmin's last `refreshGarminDays` days are read through a saved key; each at most once in
-    /// `refreshEvery`, so pulling again does not spend Promop's 20 reads an hour. True when something new
-    /// was stored. A lapsed web session, a rate limit or a service being down is not an error here: the
-    /// caller shows what Promop has either way.
+    /// Refresh: asks Promop to read each of the `connected` accounts now, since it only reads Oura every few
+    /// hours, WHOOP when asked, and Garmin when Garmin pushes. Oura and WHOOP are synced; Garmin's last
+    /// `refreshGarminDays` days are read if a key is saved (without one only Garmin's own push brings its
+    /// days). Each at most once in `refreshEvery`, so pulling again does not spend Promop's 20 reads an
+    /// hour. True when something new was stored. A lapsed web session, a rate limit or a service being
+    /// down is not an error here: the caller shows what Promop has either way.
     static func pull(base: String, connected: Set<WearableService>, today: String = SyncTime.localDay(),
                      now: @escaping @Sendable () -> Date = { Date() }) async -> Bool {
         await withTaskGroup(of: Bool.self) { group in
-            for s in WearableService.allCases where PullLog.shared.due(s, base: base, now: now()) {
+            for s in connected {
+                guard let turn = PullLog.shared.claim(s, base: base, now: now()) else { continue }
                 group.addTask {
-                    do {
-                        let read: Synced?
-                        if s.hasSync {
-                            read = connected.contains(s) ? try await syncService(base: base, s) : nil
-                        } else if try await garminKey(base: base).saved {
-                            read = try await garminHistory(base: base, apiKey: nil, remember: false,
-                                                           days: refreshGarminDays, today: today)
-                        } else {
-                            read = nil
-                        }
-                        if read != nil { PullLog.shared.mark(s, base: base, now: now()) }   // only a read that answered starts the wait
-                        return read?.changed == true
-                    } catch { return false }
+                    var read: Synced?
+                    if s.hasSync {
+                        read = try? await syncService(base: base, s)
+                    } else if (try? await garminKey(base: base).saved) == true {
+                        read = try? await garminHistory(base: base, apiKey: nil, remember: false, days: refreshGarminDays,
+                                                        today: today, timeout: refreshGarminTimeout)
+                    }
+                    // A read that did not answer is tried again next time.
+                    if read == nil { PullLog.shared.release(s, base: base, turn: turn) }
+                    return read?.changed == true
                 }
             }
             var changed = false
@@ -244,24 +244,28 @@ extension AccountAPI {
     }
 }
 
-/// When Refresh last had each account read on each server.
+/// When Refresh last asked for each account on each server.
 final class PullLog: @unchecked Sendable {
     static let shared = PullLog()
     private let lock = NSLock()
     private var at: [String: Date] = [:]
 
-    func due(_ s: WearableService, base: String, now: Date) -> Bool {
+    /// Takes the account's turn, unless it had one in the last `refreshEvery`. A read still under way counts,
+    /// so two refreshes never ask twice. The turn's time, or nil.
+    func claim(_ s: WearableService, base: String, now: Date) -> Date? {
         lock.lock(); defer { lock.unlock() }
-        guard let last = at[base + s.rawValue] else { return true }
-        return now.timeIntervalSince(last) >= AccountAPI.refreshEvery
-    }
-
-    func mark(_ s: WearableService, base: String, now: Date) {
-        lock.lock(); defer { lock.unlock() }
+        if let last = at[base + s.rawValue], now.timeIntervalSince(last) < AccountAPI.refreshEvery { return nil }
         at[base + s.rawValue] = now
+        return now
     }
 
-    /// Another account is another record: nothing read for the last one counts.
+    /// Gives a turn back (its read did not answer), unless another has been taken since.
+    func release(_ s: WearableService, base: String, turn: Date) {
+        lock.lock(); defer { lock.unlock() }
+        if at[base + s.rawValue] == turn { at[base + s.rawValue] = nil }
+    }
+
+    /// Another account is another record: nothing asked for the last one counts.
     func clear() {
         lock.lock(); defer { lock.unlock() }
         at = [:]

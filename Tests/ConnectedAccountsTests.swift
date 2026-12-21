@@ -135,6 +135,24 @@ final class ConnectedAccountsTests: XCTestCase {
         XCTAssertEqual(StubProtocol.seen.map(\.path), ["/api/v1/patient-records/garmin-key/"])
     }
 
+    func testRefreshAsksNothingOfAnAccountThatIsNotConnected() async {
+        // A disconnected Garmin is not read through a key that is still saved.
+        route(["/api/v1/patient-records/garmin-key/": (200, ["can_save": true, "saved": true])])
+        let changed = await AccountAPI.pull(base: base, connected: [])
+        XCTAssertFalse(changed)
+        XCTAssertTrue(StubProtocol.seen.isEmpty)
+    }
+
+    func testTwoRefreshesAtOnceAskAnAccountOnce() async {
+        route(["/api/v1/user/": (200, ["user": ["person_id": 6]]),
+               "/api/v1/whoop/sync/": (200, ["samples_created": 1])])
+        async let one = AccountAPI.pull(base: base, connected: [.whoop])
+        async let two = AccountAPI.pull(base: base, connected: [.whoop])
+        let both = await [one, two]
+        XCTAssertEqual(both.filter { $0 }.count, 1, "the one that asked reports the new value")
+        XCTAssertEqual(asked("/api/v1/whoop/sync/").count, 1)
+    }
+
     func testRefreshIsNotBrokenByARefusedOrFailingSync() async {
         route(["/api/v1/user/": (200, ["user": ["person_id": 6]]),
                "/api/v1/oura/sync/": (429, ["detail": "Request was throttled."]),
@@ -151,11 +169,11 @@ final class ConnectedAccountsTests: XCTestCase {
                "/api/v1/patient-records/sync-garmin/": (200, ["samples_created": 2])])
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         func reads() -> Int { asked("/api/v1/whoop/sync/").count + asked("/api/v1/patient-records/sync-garmin/").count }
-        let first = await AccountAPI.pull(base: base, connected: [.whoop], now: { start })
+        let first = await AccountAPI.pull(base: base, connected: [.whoop, .garmin], now: { start })
         XCTAssertTrue(first); XCTAssertEqual(reads(), 2)
-        let again = await AccountAPI.pull(base: base, connected: [.whoop], now: { start.addingTimeInterval(60) })
+        let again = await AccountAPI.pull(base: base, connected: [.whoop, .garmin], now: { start.addingTimeInterval(60) })
         XCTAssertFalse(again); XCTAssertEqual(reads(), 2)
-        let later = await AccountAPI.pull(base: base, connected: [.whoop], now: { start.addingTimeInterval(60 + AccountAPI.refreshEvery) })
+        let later = await AccountAPI.pull(base: base, connected: [.whoop, .garmin], now: { start.addingTimeInterval(60 + AccountAPI.refreshEvery) })
         XCTAssertTrue(later); XCTAssertEqual(reads(), 4)
     }
 

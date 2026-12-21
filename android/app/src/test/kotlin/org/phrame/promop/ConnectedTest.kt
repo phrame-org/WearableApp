@@ -1,5 +1,7 @@
 package org.phrame.promop
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -137,6 +139,34 @@ class ConnectedTest {
         assertEquals(listOf("/api/v1/patient-records/garmin-key/"), asked.map { it.first })
     }
 
+    @Test fun refreshAsksNothingOfAnAccountThatIsNotConnected() = runTest {
+        // A disconnected Garmin is not read through a key that is still saved.
+        val asked = route(mapOf("/api/v1/patient-records/garmin-key/" to ok("""{"can_save":true,"saved":true}""")))
+        assertFalse(api.pull(base, emptySet()))
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test fun twoRefreshesAtOnceAskAnAccountOnce() = runTest {
+        val asked = route(mapOf(
+            "/api/v1/user/" to ok("""{"user":{"person_id":6}}"""),
+            "/api/v1/whoop/sync/" to ok("""{"samples_created":1}""").setBodyDelay(300, java.util.concurrent.TimeUnit.MILLISECONDS),
+        ))
+        val both = kotlinx.coroutines.coroutineScope {
+            listOf(async { api.pull(base, setOf(Service.WHOOP)) }, async { api.pull(base, setOf(Service.WHOOP)) }).awaitAll()
+        }
+        assertEquals(listOf(false, true), both.sorted())   // the one that asked reports the new value
+        assertEquals(1, asked.count { it.first == "/api/v1/whoop/sync/" })
+    }
+
+    @Test fun anAnswerThisAppCannotReadDoesNotBreakRefresh() = runTest {
+        route(mapOf(
+            "/api/v1/user/" to ok("""{"user":{"person_id":"six"}}"""),
+            "/api/v1/patient-records/garmin-key/" to ok("""{"saved":true}"""),
+            "/api/v1/patient-records/sync-garmin/" to ok("""{"samples_created":2}"""),
+        ))
+        assertTrue(api.pull(base, setOf(Service.OURA, Service.GARMIN)))   // Garmin's values still count
+    }
+
     @Test fun refreshIsNotBrokenByARefusedOrFailingSync() = runTest {
         route(mapOf(
             "/api/v1/user/" to ok("""{"user":{"person_id":6}}"""),
@@ -157,11 +187,12 @@ class ConnectedTest {
             "/api/v1/patient-records/sync-garmin/" to ok("""{"samples_created":2}"""),
         ))
         fun reads() = asked.count { it.first == "/api/v1/patient-records/sync-garmin/" || it.first == "/api/v1/whoop/sync/" }
-        assertTrue(api.pull(base, setOf(Service.WHOOP))); assertEquals(2, reads())
+        val both = setOf(Service.WHOOP, Service.GARMIN)
+        assertTrue(api.pull(base, both)); assertEquals(2, reads())
         clock += 60_000
-        assertFalse(api.pull(base, setOf(Service.WHOOP))); assertEquals(2, reads())
+        assertFalse(api.pull(base, both)); assertEquals(2, reads())
         clock += PromopApi.REFRESH_EVERY_MS
-        assertTrue(api.pull(base, setOf(Service.WHOOP))); assertEquals(4, reads())
+        assertTrue(api.pull(base, both)); assertEquals(4, reads())
     }
 
     @Test fun aReadThatDidNotAnswerIsTriedAgainOnTheNextRefresh() = runTest {
