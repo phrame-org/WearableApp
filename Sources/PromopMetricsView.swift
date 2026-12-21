@@ -426,6 +426,16 @@ private struct MetricDetail: View {
             }
         }
         .chartYScale(domain: .automatic(includesZero: false))
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 5)) { v in
+                AxisGridLine()
+                AxisTick()
+                AxisValueLabel {
+                    if let d = v.as(Double.self) { Text(String(format: "%.\(spec.digits)f", d)) }
+                }
+            }
+        }
+        .chartYAxisLabel(spec.unit, position: .top, alignment: .leading)
         .chartLegend(perDevice ? .visible : .hidden)
     }
 }
