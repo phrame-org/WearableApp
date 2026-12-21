@@ -74,6 +74,8 @@ struct PromopMetricsView: View {
     @State private var workouts: [Workout]?
     @State private var workoutDevice: String?
     @State private var workoutsError: String?
+    @State private var workoutTips: WorkoutInsights?
+    @State private var tipsTask: Task<Void, Never>?
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
@@ -91,7 +93,7 @@ struct PromopMetricsView: View {
                         header(summary)
                         let byField = Dictionary(uniqueKeysWithValues: summary.metrics.map { ($0.field, $0) })
                         if currentKey == "workouts" {
-                            WorkoutsSection(workouts: workouts, error: workoutsError, device: $workoutDevice)
+                            WorkoutsSection(workouts: workouts, error: workoutsError, tips: workoutTips, device: $workoutDevice)
                         }
                         ForEach(shownGroups.filter { $0.key == currentKey && $0.key != "workouts" }, id: \.title) { group in
                             VStack(alignment: .leading, spacing: 8) {
@@ -118,6 +120,10 @@ struct PromopMetricsView: View {
             .toolbar { ToolbarItem(placement: .principal) { PhrameTitle() } }
             .refreshable { await load() }
             .task { await load() }
+            .onDisappear { tipsTask?.cancel() }
+            // Tips from one account never show for another.
+            .onChange(of: model.host) { clearTips() }
+            .onChange(of: model.connected) { clearTips() }
             .sheet(item: $picked) { MetricDetail(spec: $0.spec, metric: $0.metric) }
         }
         .navigationViewStyle(.stack)
@@ -165,8 +171,30 @@ struct PromopMetricsView: View {
             if e is CancellationError || (e as? URLError)?.code == .cancelled { break }
             workoutsError = e.localizedDescription; if workouts == nil { workouts = [] }
         }
+        if !Task.isCancelled { loadTips() }
         if let fresh = await freshNotes { notes = fresh }
         else if let base = AccountAPI.normalized(model.host) { notes = (try? await AccountAPI.sectionNotes(base: base)) ?? [:] }
+    }
+
+    /// The workout tips, asked for when the list has a workout. They load apart from the rest, so a note the
+    /// server is still writing (it is asked again for up to 18 s) never holds the refresh spinner, and a
+    /// failure shows nothing and leaves the list alone.
+    private func loadTips() {
+        tipsTask?.cancel()
+        let host = model.host, who = PromopAPI.userId
+        let hasWorkouts = workouts?.isEmpty == false
+        tipsTask = Task { @MainActor in
+            await WorkoutInsightsLoader.run(hasWorkouts: hasWorkouts, current: workoutTips, fetch: {
+                let answer = await PromopAPI.workoutInsights(host: host)
+                // An answer for the account that asked, never for one signed in since.
+                return PromopAPI.userId == who ? answer : nil
+            }, show: { workoutTips = $0 })
+        }
+    }
+
+    private func clearTips() {
+        tipsTask?.cancel()
+        workoutTips = nil
     }
 
     private static func fetchWorkouts(host: String) async -> Result<[Workout], Error> {
@@ -447,18 +475,7 @@ private struct NoteCard: View {
     @AppStorage("tipsExpanded") private var expanded = true
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button { withAnimation { expanded.toggle() } } label: {
-                HStack {
-                    Label("AI-written summary", systemImage: "sparkles").font(.caption.weight(.semibold)).foregroundColor(.secondary)
-                    Spacer()
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold)).foregroundColor(.secondary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("AI-written summary")
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            .accessibilityHint(expanded ? "Double tap to collapse" : "Double tap to expand")
+            NoteHeader(title: "AI-written summary", expanded: $expanded)
             if expanded {
                 if !note.summary.isEmpty { Text(note.summary).font(.subheadline) }
                 ForEach(note.recommendations, id: \.self) { Text("\u{2022} \($0)").font(.footnote) }
@@ -472,6 +489,85 @@ private struct NoteCard: View {
     }
 }
 
+/// The heading of an AI-written bubble: tap to collapse or open it.
+private struct NoteHeader: View {
+    let title: String
+    @Binding var expanded: Bool
+    var body: some View {
+        Button { withAnimation { expanded.toggle() } } label: {
+            HStack {
+                Label(title, systemImage: "sparkles").font(.caption.weight(.semibold)).foregroundColor(.secondary)
+                Spacer()
+                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold)).foregroundColor(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+        .accessibilityHint(expanded ? "Double tap to collapse" : "Double tap to expand")
+    }
+}
+
+/// The tips Claude wrote on the server about the recorded workouts: the last 30 days, the last few days, then
+/// each tip under its kind in words. Collapses with the section notes (one choice for every bubble).
+private struct WorkoutTipsCard: View {
+    let tips: WorkoutInsights
+    @AppStorage("tipsExpanded") private var expanded = true
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            NoteHeader(title: "AI-written workout tips", expanded: $expanded)
+            if expanded {
+                if !tips.summary.isEmpty { labelled("Last 30 days", tips.summary) }
+                if !tips.recent.isEmpty { labelled("Last few days", tips.recent) }
+                ForEach(Array(tips.tips.enumerated()), id: \.offset) { _, tip in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 4) {
+                            Image(systemName: tip.kind.symbol).foregroundColor(tip.kind.tint).accessibilityHidden(true)
+                            Text(tip.kind.label).fontWeight(.semibold)
+                        }
+                        .font(.caption)
+                        Text(tip.text).font(.footnote)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                Text("Written by AI from every device's recorded workouts of the last 30 days. Not medical advice.")
+                    .font(.caption2).foregroundColor(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func labelled(_ label: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption.weight(.semibold)).foregroundColor(.secondary)
+            Text(text).font(.subheadline)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// An icon beside the kind's name; the name itself is always shown as text.
+private extension WorkoutInsights.Kind {
+    var symbol: String {
+        switch self {
+        case .doMore: return "arrow.up.circle.fill"
+        case .easeOff: return "arrow.down.circle.fill"
+        case .keepUp: return "checkmark.circle.fill"
+        case .insight: return "lightbulb.fill"
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .doMore: return .green
+        case .easeOff: return .orange
+        case .keepUp: return .blue
+        case .insight: return .purple
+        }
+    }
+}
 
 /// A scrolling row of section names with an underline under the chosen one.
 private struct SectionTabs: View {
@@ -506,6 +602,8 @@ private struct SectionTabs: View {
 private struct WorkoutsSection: View {
     let workouts: [Workout]?
     let error: String?
+    /// The AI tips about these workouts, when the server wrote some.
+    let tips: WorkoutInsights?
     @Binding var device: String?
 
     /// The chosen device, or nil when a refresh dropped it: an absent device is not a filter, so the list never
@@ -531,6 +629,7 @@ private struct WorkoutsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Workouts (90-day)").font(.headline).accessibilityAddTraits(.isHeader)
+            if let tips, workouts?.isEmpty == false { WorkoutTipsCard(tips: tips) }
             if devices.count > 1 {
                 Picker("Device", selection: Binding(get: { chosen }, set: { device = $0 })) {
                     Text("All devices").tag(String?.none)

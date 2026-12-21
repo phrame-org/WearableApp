@@ -163,3 +163,74 @@ data class Workout(val id: String, val source: String, val sourceLabel: String, 
         } catch (_: Exception) { null }
     }
 }
+
+/** What a workout tip is about; [label] is shown in words beside every tip (never told by colour alone). */
+enum class TipKind(val key: String, val label: String) {
+    DO_MORE("do_more", "Do more"), EASE_OFF("ease_off", "Ease off"), KEEP_UP("keep_up", "Keep up"), INSIGHT("insight", "Insight")
+}
+
+data class WorkoutTip(val kind: TipKind, val text: String)
+
+/**
+ * The tips Claude wrote on the server about the recorded workouts: [summary] is about the last 30 days,
+ * [recent] about the last three (empty when the server had nothing to say).
+ */
+data class WorkoutInsights(val summary: String, val recent: String, val tips: List<WorkoutTip>)
+
+/** One answer of the `workout-insights` route. [pending] means the note is still being written. */
+data class WorkoutInsightsAnswer(val pending: Boolean, val insights: WorkoutInsights?) {
+    /**
+     * What the panel shows after this answer: the tips it carries; with none, what is on screen stays only
+     * while the note is still being written, and otherwise there is no panel.
+     */
+    fun shown(current: WorkoutInsights?): WorkoutInsights? = insights ?: if (pending) current else null
+
+    companion object {
+        /**
+         * Read leniently: a field that is missing or of the wrong type is left out and never an error, a tip with
+         * an unknown kind or no text is skipped, and a deployment with no AI key (`available` false) has nothing.
+         */
+        fun parse(body: String): WorkoutInsightsAnswer {
+            val j = try { JSONObject(body) } catch (_: Exception) { null }
+            if (j == null || j.opt("available") != true) return WorkoutInsightsAnswer(false, null)
+            val pending = j.opt("pending") == true
+            val raw = j.opt("insights") as? JSONObject ?: return WorkoutInsightsAnswer(pending, null)
+            // Not optString: it makes a string of a number, and "null" of a null.
+            fun text(o: JSONObject, k: String) = (o.opt(k) as? String).orEmpty().trim()
+            val arr = raw.opt("tips") as? org.json.JSONArray
+            val tips = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+                val t = arr!!.opt(i) as? JSONObject ?: return@mapNotNull null
+                val kind = text(t, "kind").let { k -> TipKind.values().firstOrNull { it.key == k } } ?: return@mapNotNull null
+                text(t, "text").takeIf { it.isNotEmpty() }?.let { WorkoutTip(kind, it) }
+            }
+            val insights = WorkoutInsights(text(raw, "summary"), text(raw, "recent"), tips)
+            val empty = insights.summary.isEmpty() && insights.recent.isEmpty() && tips.isEmpty()
+            return WorkoutInsightsAnswer(pending, if (empty) null else insights)
+        }
+    }
+}
+
+/** While the server is still writing the tips they are asked for again: after 6 seconds, at most three more times. */
+const val INSIGHTS_RETRIES = 3
+const val INSIGHTS_RETRY_MS = 6_000L
+
+/**
+ * Asks for the workout tips and tells [show] what the panel should show now (null: no panel).
+ * They are asked for only when the list has a workout ([hasWorkouts]); [current] is what is on screen.
+ * [fetch] is one request, null when it failed (an older server's 404, 401/403, no network): no panel.
+ * Still pending after the last try, whatever is on screen stays and the asking stops.
+ */
+suspend fun loadWorkoutInsights(
+    hasWorkouts: Boolean, current: WorkoutInsights?,
+    fetch: suspend () -> WorkoutInsightsAnswer?, show: (WorkoutInsights?) -> Unit,
+) {
+    if (!hasWorkouts) { show(null); return }
+    var shown = current
+    repeat(INSIGHTS_RETRIES + 1) { attempt ->
+        val answer = fetch() ?: run { show(null); return }
+        shown = answer.shown(shown)
+        show(shown)
+        if (!answer.pending || attempt == INSIGHTS_RETRIES) return
+        kotlinx.coroutines.delay(INSIGHTS_RETRY_MS)
+    }
+}

@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 
@@ -76,7 +78,7 @@ fun WearablesScreen(vm: AppViewModel) {
                     }
                 }
                 if (sections[tab].key == WORKOUTS_KEY) {
-                    if (vm.summary != null) workoutItems(vm.workouts, vm.workoutsError)
+                    if (vm.summary != null) workoutItems(vm.workouts, vm.workoutsError, vm.workoutTips)
                     return@LazyColumn
                 }
                 item {
@@ -102,7 +104,9 @@ fun WearablesScreen(vm: AppViewModel) {
 
 /** The recorded activities from each device, a day at a time, newest first, with a device filter when there are several. */
 @OptIn(ExperimentalLayoutApi::class)
-private fun androidx.compose.foundation.lazy.LazyListScope.workoutItems(workouts: List<Workout>, error: String) {
+private fun androidx.compose.foundation.lazy.LazyListScope.workoutItems(
+    workouts: List<Workout>, error: String, tips: WorkoutInsights? = null,
+) {
     item {
         var picked by rememberSaveable { mutableStateOf<String?>(null) }
         val all = remember(workouts) { workouts.sortedByDescending { it.start } }
@@ -112,6 +116,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.workoutItems(workouts
         val shown = all.filter { device == null || it.devices.any { d -> d.first == device } }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Workouts (last 90 days)", style = MaterialTheme.typography.titleMedium)
+            if (tips != null && workouts.isNotEmpty()) WorkoutTipsCard(tips)
             if (devices.size > 1) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(device == null, { picked = null }, { Text("All devices") })
@@ -166,6 +171,39 @@ fun workoutDetail(w: Workout): String = listOfNotNull(
 
 @Composable
 private fun NoteCard(note: Note) {
+    NoteBubble("Tips") {
+        if (note.summary.isNotEmpty()) Text(note.summary, style = MaterialTheme.typography.bodyMedium)
+        note.recommendations.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+/**
+ * The tips Claude wrote on the server about the recorded workouts: the last 30 days, the last few days, then
+ * each tip under its kind in words. Collapses with the section notes (one choice for every bubble).
+ */
+@Composable
+private fun WorkoutTipsCard(tips: WorkoutInsights) {
+    NoteBubble("Workout tips") {
+        if (tips.summary.isNotEmpty()) Labelled("Last 30 days", tips.summary, MaterialTheme.typography.bodyMedium)
+        if (tips.recent.isNotEmpty()) Labelled("Last few days", tips.recent, MaterialTheme.typography.bodyMedium)
+        tips.tips.forEach { Labelled(it.kind.label, it.text, MaterialTheme.typography.bodySmall) }
+        Text("Written by AI from every device's recorded workouts of the last 30 days. Not medical advice.",
+            style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+/** A label in bold over its text, read out as one. */
+@Composable
+private fun Labelled(label: String, text: String, style: androidx.compose.ui.text.TextStyle) {
+    Column(Modifier.semantics(mergeDescendants = true) {}) {
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+        Text(text, style = style)
+    }
+}
+
+/** An AI-written bubble with a heading to collapse or open it. */
+@Composable
+private fun NoteBubble(title: String, content: @Composable ColumnScope.() -> Unit) {
     // Open by default; the choice is kept between launches and holds for every section.
     val prefs = LocalContext.current.getSharedPreferences("promop", android.content.Context.MODE_PRIVATE)
     var expanded by remember { mutableStateOf(prefs.getBoolean(TIPS_EXPANDED, true)) }
@@ -178,13 +216,10 @@ private fun NoteCard(note: Note) {
                 },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Tips", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 Text(if (expanded) "\u25B2" else "\u25BC", style = MaterialTheme.typography.labelSmall)
             }
-            if (expanded) {
-                if (note.summary.isNotEmpty()) Text(note.summary, style = MaterialTheme.typography.bodyMedium)
-                note.recommendations.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-            }
+            if (expanded) content()
         }
     }
 }

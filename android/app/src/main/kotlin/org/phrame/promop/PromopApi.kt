@@ -203,6 +203,26 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
         }
     }
 
+    /**
+     * The tips about the workouts, read with the phone's own token; [zone] is the reader's, so "today" is theirs.
+     * Null when there is no answer to show: an older server without the route or a record with sync off (404),
+     * 401/403, or any failure. The phone-token route alone: the web-session route arrived in the same server
+     * release, and the tips are only asked for after the workouts were read with this same token, so there is
+     * nothing for a fallback to rescue.
+     */
+    suspend fun workoutInsights(base: String, zone: String = TimeZone.getDefault().id): WorkoutInsightsAnswer? {
+        val uid = store.userId
+        if (uid == null || store.accessToken == null) return null
+        val path = "/api/v1/sdk/users/$uid/workout-insights/" +
+            if (zone.isEmpty()) "" else "?tz=" + java.net.URLEncoder.encode(zone, "UTF-8")
+        return try {
+            var r = send(base, path, bearer = store.accessToken)
+            if (r.code == 401 && refresh(base)) r = send(base, path, bearer = store.accessToken)
+            if (r.code in 500..599) { kotlinx.coroutines.delay(1500); r = send(base, path, bearer = store.accessToken) }
+            if (r.code == 200) WorkoutInsightsAnswer.parse(r.body) else null
+        } catch (_: ApiException) { null }
+    }
+
     // Garmin, Oura, WHOOP
 
     suspend fun connection(base: String, s: Service): ConnectionStatus {

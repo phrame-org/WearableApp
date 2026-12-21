@@ -152,6 +152,90 @@ struct Workout: Decodable, Identifiable {
     }
 }
 
+/// The tips Claude wrote on the server about the recorded workouts, as `sdk/users/<id>/workout-insights/`
+/// returns them: the pattern of the last 30 days, the last three days, and a few typed tips.
+struct WorkoutInsights: Equatable {
+    enum Kind: String, CaseIterable {
+        case doMore = "do_more", easeOff = "ease_off", keepUp = "keep_up", insight
+
+        /// The kind in words, shown beside every tip (never told by colour alone).
+        var label: String {
+            switch self {
+            case .doMore: return "Do more"
+            case .easeOff: return "Ease off"
+            case .keepUp: return "Keep up"
+            case .insight: return "Insight"
+            }
+        }
+    }
+
+    struct Tip: Equatable { let kind: Kind; let text: String }
+
+    /// About the last 30 days.
+    let summary: String
+    /// About the last three days; empty when the server had nothing to say.
+    let recent: String
+    let tips: [Tip]
+}
+
+/// One answer of the `workout-insights` route. `pending` means the note is still being written.
+struct WorkoutInsightsAnswer: Equatable {
+    let pending: Bool
+    let insights: WorkoutInsights?
+
+    /// Read leniently: a field that is missing or of the wrong type is left out and never an error, a tip with
+    /// an unknown kind or no text is skipped, and a deployment with no AI key (`available` false) has nothing.
+    static func parse(_ data: Data) -> WorkoutInsightsAnswer {
+        guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              j["available"] as? Bool == true else { return WorkoutInsightsAnswer(pending: false, insights: nil) }
+        let pending = j["pending"] as? Bool == true
+        guard let raw = j["insights"] as? [String: Any] else { return WorkoutInsightsAnswer(pending: pending, insights: nil) }
+        func text(_ value: Any?) -> String { (value as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        let tips: [WorkoutInsights.Tip] = (raw["tips"] as? [Any] ?? []).compactMap { item in
+            guard let t = item as? [String: Any], let kind = WorkoutInsights.Kind(rawValue: text(t["kind"])) else { return nil }
+            let words = text(t["text"])
+            return words.isEmpty ? nil : WorkoutInsights.Tip(kind: kind, text: words)
+        }
+        let insights = WorkoutInsights(summary: text(raw["summary"]), recent: text(raw["recent"]), tips: tips)
+        let empty = insights.summary.isEmpty && insights.recent.isEmpty && tips.isEmpty
+        return WorkoutInsightsAnswer(pending: pending, insights: empty ? nil : insights)
+    }
+
+    /// What the panel shows after this answer: the tips it carries; with none, what is on screen stays only
+    /// while the note is still being written, and otherwise there is no panel.
+    func shown(over current: WorkoutInsights?) -> WorkoutInsights? { insights ?? (pending ? current : nil) }
+}
+
+/// Asks for the workout tips and, while the server is still writing them, asks again: after 6 seconds, at
+/// most three more times. Still pending after that, whatever is on screen stays and the asking stops.
+enum WorkoutInsightsLoader {
+    static let retries = 3
+    static let retryDelay: UInt64 = 6_000_000_000
+
+    /// - hasWorkouts: the tips are asked for only when the list has a workout; with none there is no panel.
+    /// - current: the tips on screen now.
+    /// - fetch: one request; nil when it failed (an older server's 404, 401/403, no network), which means no panel.
+    /// - show: called with what the panel should show now (nil: no panel).
+    @MainActor
+    static func run(hasWorkouts: Bool, current: WorkoutInsights?,
+                    fetch: () async -> WorkoutInsightsAnswer?,
+                    pause: () async -> Void = { try? await Task.sleep(nanoseconds: retryDelay) },
+                    show: (WorkoutInsights?) -> Void) async {
+        guard hasWorkouts else { show(nil); return }
+        var current = current
+        for attempt in 0...retries {
+            let answer = await fetch()
+            if Task.isCancelled { return }   // a newer load, or the screen went away: leave it as it is
+            guard let answer else { show(nil); return }
+            current = answer.shown(over: current)
+            show(current)
+            guard answer.pending, attempt < retries else { return }
+            await pause()
+            if Task.isCancelled { return }
+        }
+    }
+}
+
 extension ISO8601DateFormatter {
     static let fractionalSeconds: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
@@ -206,6 +290,27 @@ enum PromopAPI {
         guard let (data, code) = try? await authorizedGet(host: host, path: "wearable-summaries/"), code == 200 else { return nil }
         return AccountAPI.parseNotes(data)
     }
+
+    /// The tips about the workouts, read with the phone's own token. Nil when there is no answer to show: an
+    /// older server without the route or a record with sync off (404), 401/403, or any failure. The phone-token
+    /// route alone: the web-session route arrived in the same server release, and the tips are only asked for
+    /// after the workouts were read with this same token, so there is nothing for a fallback to rescue.
+    static func workoutInsights(host: String, timeZone: TimeZone = .current) async -> WorkoutInsightsAnswer? {
+        guard let (data, code) = try? await authorizedGet(host: host, path: workoutInsightsPath(zone: timeZone.identifier)),
+              code == 200 else { return nil }
+        return WorkoutInsightsAnswer.parse(data)
+    }
+
+    /// `workout-insights/?tz=<IANA zone>`: the reader's zone, so "today" in the tips is theirs.
+    static func workoutInsightsPath(zone: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~/")   // not "+": a query would read `Etc/GMT+5` as a space
+        guard !zone.isEmpty, let tz = zone.addingPercentEncoding(withAllowedCharacters: allowed) else { return "workout-insights/" }
+        return "workout-insights/?tz=\(tz)"
+    }
+
+    /// The record this phone is signed in to, to tell when an answer belongs to another account.
+    static var userId: String? { OpenWearablesHealthSDK.shared.getStoredCredentials()["userId"] as? String }
 
     /// `GET {host}/api/v1/sdk/users/<user>/<path>` with the phone's token, refreshed once on a 401
     /// and retried once on a 5xx (Cloudflare's 520 in front of Promop is usually a blip).

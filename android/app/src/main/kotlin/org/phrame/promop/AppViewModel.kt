@@ -38,6 +38,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var notes by mutableStateOf<Map<String, Note>>(emptyMap()); private set
     var workouts by mutableStateOf<List<Workout>>(emptyList()); private set
     var workoutsError by mutableStateOf(""); private set
+    /** The AI tips about the workouts, when the server wrote some. */
+    var workoutTips by mutableStateOf<WorkoutInsights?>(null); private set
+    private var tipsJob: kotlinx.coroutines.Job? = null
     var loadError by mutableStateOf(""); private set
     var loading by mutableStateOf(false); private set
 
@@ -230,11 +233,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     val (list, err) = w.await()
                     workouts = list; workoutsError = err
+                    loadWorkoutTips(base)
                     n.await()?.let { notes = it }
                 }
             } catch (e: ApiException) { loadError = e.message.orEmpty() } finally { loading = false }
         }
     }
+
+    /**
+     * The workout tips, asked for when the list has a workout. They load apart from the rest, so a note the
+     * server is still writing (it is asked again for up to 18 s) never holds the refresh, and a failure shows
+     * nothing and leaves the list alone.
+     */
+    private fun loadWorkoutTips(base: String) {
+        tipsJob?.cancel()
+        val who = store.userId
+        val hasWorkouts = workouts.isNotEmpty()
+        tipsJob = viewModelScope.launch {
+            loadWorkoutInsights(hasWorkouts, workoutTips,
+                // An answer for the account that asked, never for one signed in since.
+                fetch = { api.workoutInsights(base).takeIf { store.userId == who } },
+                show = { workoutTips = it })
+        }
+    }
+
+    /** Tips from one account never show for another. */
+    private fun clearWorkoutTips() { tipsJob?.cancel(); workoutTips = null }
 
     /** Whether to show the Health Connect permission sheet: a core permission is missing, or the optional
      *  Distance and Heart rate ones are and have not been asked for yet. Asking is remembered, so a refusal sticks. */
@@ -284,6 +308,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 api.deleteAccount(base)
                 HealthSyncWorker.cancel(getApplication())
                 summary = null; workouts = emptyList(); workoutsError = ""; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
+                clearWorkoutTips()
                 email = ""
             } catch (e: ApiException) { error = e.message.orEmpty() } finally { working = false }
         }
@@ -291,10 +316,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun signOut() {
         val base = baseUrl ?: return
+        clearWorkoutTips()
         viewModelScope.launch {
             HealthSyncWorker.cancel(getApplication())
             api.signOut(base)
             summary = null; workouts = emptyList(); workoutsError = ""; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
+            clearWorkoutTips()
         }
     }
 }
