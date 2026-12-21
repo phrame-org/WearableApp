@@ -89,6 +89,9 @@ final class WearableMetrics: ObservableObject {
         // Energy
         let active = await daily(.activeEnergyBurned, .cumulativeSum, .kilocalorie(), start) { $0.sumQuantity() }
         let basal = await daily(.basalEnergyBurned, .cumulativeSum, .kilocalorie(), start) { $0.sumQuantity() }
+        let activeByDay = await dailyByDate(.activeEnergyBurned, .cumulativeSum, .kilocalorie(), start) { $0.sumQuantity() }
+        let basalByDay = await dailyByDate(.basalEnergyBurned, .cumulativeSum, .kilocalorie(), start) { $0.sumQuantity() }
+        let total = Self.totalEnergyPerDay(active: activeByDay, basal: basalByDay)
         // Sleep
         let sleep = await sleepAverages(start)
 
@@ -139,6 +142,7 @@ final class WearableMetrics: ObservableObject {
             MetricGroup(id: "energy", title: "Energy", tiles: [
                 t("active", "Active energy", "kcal/day", Self.mean(active), 0),
                 t("basal", "Basal energy", "kcal/day", Self.mean(basal), 0),
+                t("total", "Total energy", "kcal/day", Self.mean(total), 0),
                 t("sedentary", "Sedentary time", "hrs/day", nil, note: na),
             ]),
             MetricGroup(id: "activity", title: "Activity", tiles: [
@@ -169,6 +173,25 @@ final class WearableMetrics: ObservableObject {
                 var out: [Double] = []
                 results?.enumerateStatistics(from: start, to: Date()) { s, _ in
                     if let v = pick(s)?.doubleValue(for: unit) { out.append(v) }
+                }
+                cont.resume(returning: out)
+            }
+            store.execute(q)
+        }
+    }
+
+    /// Like `daily`, but keyed by the day so two metrics can be paired.
+    private func dailyByDate(_ id: HKQuantityTypeIdentifier, _ opt: HKStatisticsOptions, _ unit: HKUnit,
+                             _ start: Date, _ pick: @escaping (HKStatistics) -> HKQuantity?) async -> [Date: Double] {
+        await withCheckedContinuation { cont in
+            let q = HKStatisticsCollectionQuery(
+                quantityType: qt(id),
+                quantitySamplePredicate: HKQuery.predicateForSamples(withStart: start, end: nil),
+                options: opt, anchorDate: start, intervalComponents: DateComponents(day: 1))
+            q.initialResultsHandler = { _, results, _ in
+                var out: [Date: Double] = [:]
+                results?.enumerateStatistics(from: start, to: Date()) { s, _ in
+                    if let v = pick(s)?.doubleValue(for: unit) { out[s.startDate] = v }
                 }
                 cont.resume(returning: out)
             }
@@ -246,7 +269,13 @@ final class WearableMetrics: ObservableObject {
 
     // MARK: - Maths
 
-    private static func mean(_ v: [Double]) -> Double? { v.isEmpty ? nil : v.reduce(0, +) / Double(v.count) }
+    /// Total energy per day, as the Promop server derives it: active + basal for each day that has
+    /// both, nothing for a day missing either. Apple Health reports no total of its own.
+    nonisolated static func totalEnergyPerDay(active: [Date: Double], basal: [Date: Double]) -> [Double] {
+        active.compactMap { day, a in basal[day].map { a + $0 } }
+    }
+
+    nonisolated static func mean(_ v: [Double]) -> Double? { v.isEmpty ? nil : v.reduce(0, +) / Double(v.count) }
 
     private static func median(_ v: [Double]) -> Double? {
         guard !v.isEmpty else { return nil }
