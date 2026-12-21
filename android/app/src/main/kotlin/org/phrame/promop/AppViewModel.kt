@@ -262,9 +262,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // The accounts are read with the web session, which lapses; the summary needs only the phone's token.
                 val signedIn = readServices(base)
                 if (!signedIn && store.email != null) refreshNote = "Your connected devices were not read: the sign-in here has expired. Sign out and sign in again."
-                if (signedIn && api.pull(base, services.filterValues { it.connected }.keys)) {
-                    readServices(base)   // their sync times moved
-                    readAfterSync(base, changed = true)
+                if (!signedIn) return@whileLoading
+                val pulled = api.pull(base, services.filterValues { it.connected }.keys)
+                if (pulled.asked) {
+                    // An account that answered was read just now, new values or not: the times moved.
+                    readServices(base)
+                    readAfterSync(base, pulled.changed)
                 }
             }
         }

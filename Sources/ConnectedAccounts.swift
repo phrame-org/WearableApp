@@ -22,6 +22,12 @@ struct ConnectionStatus: Equatable {
     var connected = false
     var lastSyncAt: String?
 
+    /// Oura and WHOOP say when they were last read (`last_sync_at`); Garmin, which pushes, says when it
+    /// last pushed (`last_push_at`).
+    static func time(_ o: [String: Any]) -> String? {
+        (o["last_sync_at"] as? String) ?? (o["last_push_at"] as? String)
+    }
+
     /// The account's "Last sync" line; a time this app cannot read is shown as sent.
     var lastSyncLine: String? {
         lastSyncAt.map { "Last sync \(SyncTime.instant($0).map(SyncTime.shown) ?? $0)" }
@@ -45,6 +51,13 @@ enum SyncTime {
     /// When a connected account was last read: the newest of their times, nil when none has one.
     static func latest(_ statuses: [ConnectionStatus]) -> Date? {
         statuses.filter(\.connected).compactMap { instant($0.lastSyncAt) }.max()
+    }
+
+    /// The "Last sync" time of the Wearables screen: the newer of what the summary says arrived last (any
+    /// source, and read with the phone's own token) and the connected accounts' own times (which need the
+    /// web session, but move the moment a refresh has read them).
+    static func lastSync(received: String?, accounts: Date?) -> Date? {
+        [instant(received), accounts].compactMap { $0 }.max()
     }
 
     /// A sync time in the phone's own zone and format.
@@ -113,7 +126,7 @@ extension AccountAPI {
         }
         return ConnectionStatus(configured: o["configured"] as? Bool ?? true,
                                 connected: o["connected"] as? Bool ?? false,
-                                lastSyncAt: o["last_sync_at"] as? String)
+                                lastSyncAt: ConnectionStatus.time(o))
     }
 
     /// Promop's consent page for the signed-in patient. The consent is tied to this session's cookie.
@@ -201,7 +214,7 @@ extension AccountAPI {
             guard code == 200, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
             found[s] = ConnectionStatus(configured: o["configured"] as? Bool ?? true,
                                         connected: o["connected"] as? Bool ?? false,
-                                        lastSyncAt: o["last_sync_at"] as? String)
+                                        lastSyncAt: ConnectionStatus.time(o))
         }
         return (found, refused < WearableService.allCases.count)
     }
@@ -217,11 +230,12 @@ extension AccountAPI {
     /// hours, WHOOP when asked, and Garmin when Garmin pushes. Oura and WHOOP are synced; Garmin's last
     /// `refreshGarminDays` days are read if a key is saved (without one only Garmin's own push brings its
     /// days). Each at most once in `refreshEvery`, so pulling again does not spend Promop's 20 reads an
-    /// hour. True when something new was stored. A lapsed web session, a rate limit or a service being
-    /// down is not an error here: the caller shows what Promop has either way.
+    /// hour. An account that answered was read as of now, new values or not, so its "last sync" has moved
+    /// (`asked`). A lapsed web session, a rate limit or a service being down is not an error here: the
+    /// caller shows what Promop has either way.
     static func pull(base: String, connected: Set<WearableService>, today: String = SyncTime.localDay(),
-                     now: @escaping @Sendable () -> Date = { Date() }) async -> Bool {
-        await withTaskGroup(of: Bool.self) { group in
+                     now: @escaping @Sendable () -> Date = { Date() }) async -> Pulled {
+        await withTaskGroup(of: Synced?.self) { group in
             for s in connected {
                 guard let turn = PullLog.shared.claim(s, base: base, now: now()) else { continue }
                 group.addTask {
@@ -234,14 +248,23 @@ extension AccountAPI {
                     }
                     // A read that did not answer is tried again next time.
                     if read == nil { PullLog.shared.release(s, base: base, turn: turn) }
-                    return read?.changed == true
+                    return read
                 }
             }
-            var changed = false
-            for await one in group { changed = changed || one }
-            return changed
+            var pulled = Pulled()
+            for await read in group {
+                pulled.asked = pulled.asked || read != nil
+                pulled.changed = pulled.changed || read?.changed == true
+            }
+            return pulled
         }
     }
+}
+
+/// What a refresh did: whether any account answered (`asked`), and whether one stored something new.
+struct Pulled: Equatable {
+    var asked = false
+    var changed = false
 }
 
 /// When Refresh last asked for each account on each server.

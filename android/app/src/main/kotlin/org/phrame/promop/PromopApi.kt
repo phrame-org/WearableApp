@@ -55,6 +55,9 @@ class StoreCookieJar(private val store: Store) : CookieJar {
  * (with the session). The same calls the iOS app makes; see docs/api.md.
  */
 /** What a sync brought: the sentence for the screen, and whether Promop stored anything new. */
+/** What a Refresh did: whether any account answered ([asked]), and whether one stored something new. */
+data class Pulled(val asked: Boolean, val changed: Boolean)
+
 data class Synced(val message: String, val changed: Boolean)
 
 class PromopApi(private val store: Store, client: OkHttpClient? = null,
@@ -240,7 +243,10 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null,
         val j = r.json()
         if (r.code != 200 || j == null) throw ApiException(failure(r.body, r.code), r.code)
         return ConnectionStatus(j.optBoolean("configured", true), j.optBoolean("connected"),
-            if (j.isNull("last_sync_at")) null else j.optString("last_sync_at").ifEmpty { null })
+            // Oura and WHOOP say when they were last read; Garmin, which pushes, says when it last pushed.
+            listOf("last_sync_at", "last_push_at").firstNotNullOfOrNull { k ->
+                if (j.isNull(k)) null else j.optString(k).ifEmpty { null }
+            })
     }
 
     /** Promop's consent page for the signed-in patient; the consent is tied to this session's cookie. */
@@ -327,11 +333,12 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null,
      * Refresh: asks Promop to read each of the [connected] accounts now, since it only reads Oura every
      * few hours, WHOOP when asked, and Garmin when Garmin pushes. Oura and WHOOP are synced; Garmin's last
      * [REFRESH_GARMIN_DAYS] days are read if a key is saved (without one only Garmin's own push brings
-     * its days). Each at most once in [REFRESH_EVERY_MS]. True when something new was stored. A lapsed web
+     * its days). Each at most once in [REFRESH_EVERY_MS]. An account that answered was read as of now, new
+     * values or not, so its "last sync" has moved: [Pulled.asked]. A lapsed web
      * session, a rate limit or a service being down is not an error here: the caller shows what Promop
      * has either way.
      */
-    suspend fun pull(base: String, connected: Set<Service>, today: LocalDate = LocalDate.now()): Boolean = coroutineScope {
+    suspend fun pull(base: String, connected: Set<Service>, today: LocalDate = LocalDate.now()): Pulled = coroutineScope {
         connected.mapNotNull { s -> claim(s)?.let { s to it } }.map { (s, turn) ->
             async {
                 var read: Synced? = null
@@ -348,9 +355,9 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null,
                 } finally {
                     if (read == null) pulledAt.remove(s, turn)   // a read that did not answer is tried again next time
                 }
-                read?.changed == true
+                read
             }
-        }.awaitAll().any { it }
+        }.awaitAll().let { reads -> Pulled(reads.any { it != null }, reads.any { it?.changed == true }) }
     }
 
     /** The session cookies the consent page needs, to be handed to the web view. */

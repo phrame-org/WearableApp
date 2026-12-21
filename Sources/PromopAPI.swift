@@ -6,6 +6,8 @@ import OpenWearablesHealthSDK
 /// behind each one.
 struct Summary: Decodable {
     let lastSyncAt: String?
+    /// When data last reached the record, from any source; nil from a server that does not say.
+    let lastReceivedAt: String?
     let coverageRatio: Double?
     let metrics: [SummaryMetric]
 }

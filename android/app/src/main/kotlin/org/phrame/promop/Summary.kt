@@ -14,7 +14,9 @@ data class Metric(val field: String, val number: Double?, val text: String?, val
                   val sources: List<Source> = emptyList(), val aggregate: String? = null,
                   val windowStart: LocalDate? = null, val windowEnd: LocalDate? = null,
                   val standardCode: StandardCode? = null)
-data class Summary(val lastSyncAt: String?, val coverage: Double?, val metrics: Map<String, Metric>) {
+data class Summary(val lastSyncAt: String?, val coverage: Double?, val metrics: Map<String, Metric>,
+                   /** When data last reached the record, from any source; null from a server that does not say. */
+                   val lastReceivedAt: String? = null) {
     /**
      * The last day the figures run to. Promop's `last_sync_at` is that day at midnight in its own zone,
      * not a time anything synced, so the date is read as written: as an instant it is the day before
@@ -57,7 +59,8 @@ data class Summary(val lastSyncAt: String?, val coverage: Double?, val metrics: 
                 )
             }
             Summary(j.optString("last_sync_at").ifEmpty { null },
-                if (j.isNull("coverage_ratio")) null else j.optDouble("coverage_ratio"), metrics)
+                if (j.isNull("coverage_ratio")) null else j.optDouble("coverage_ratio"), metrics,
+                if (j.isNull("last_received_at")) null else j.optString("last_received_at").ifEmpty { null })
         } catch (_: Exception) { null }
     }
 }

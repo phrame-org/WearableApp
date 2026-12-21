@@ -149,11 +149,12 @@ struct PromopMetricsView: View {
     private func header(_ s: Summary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             if let refreshNote { Text(refreshNote).font(.caption).foregroundColor(.secondary) }
-            // When an account was last read (a real time), then the day the figures run to.
-            if let lastSync { Text("Last sync \(SyncTime.shown(lastSync))").font(.subheadline) }
+            // When data last arrived (a real time), then the day the figures run to.
+            let last = SyncTime.lastSync(received: s.lastReceivedAt, accounts: lastSync)
+            if let last { Text("Last sync \(SyncTime.shown(last))").font(.subheadline) }
             if let day = SyncTime.shownDay(s.lastSyncAt) {
-                Text("Data through \(day)").font(lastSync == nil ? .subheadline : .caption)
-                    .foregroundColor(lastSync == nil ? .primary : .secondary)
+                Text("Data through \(day)").font(last == nil ? .subheadline : .caption)
+                    .foregroundColor(last == nil ? .primary : .secondary)
             }
             if let c = s.coverageRatio {
                 Text("Coverage \((c * 100).formatted(.number.precision(.fractionLength(0))))% of the last 30 days")
@@ -187,10 +188,13 @@ struct PromopMetricsView: View {
         guard before.signedIn else { return }   // the last time known stays on screen
         lastSync = SyncTime.latest(Array(before.status.values))
         let connected = Set(before.status.filter { $0.value.connected }.keys)
-        guard await AccountAPI.pull(base: base, connected: connected) else { return }
-        let after = await AccountAPI.connections(base: base)   // their sync times moved
+        let pulled = await AccountAPI.pull(base: base, connected: connected)
+        // An account that answered was read just now, new values or not: the times moved.
+        guard pulled.asked else { return }
+        let after = await AccountAPI.connections(base: base)
         if after.signedIn { lastSync = SyncTime.latest(Array(after.status.values)) }
         await load()
+        guard pulled.changed else { return }
         // Promop works the 30-day figures out again on a worker just after it stores new values.
         try? await Task.sleep(nanoseconds: Self.deriveWait)
         await load()
