@@ -220,7 +220,9 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null) {
             if (r.code == 401 && refresh(base)) r = send(base, path, bearer = store.accessToken)
             if (r.code in 500..599) { kotlinx.coroutines.delay(1500); r = send(base, path, bearer = store.accessToken) }
             if (r.code == 200) WorkoutInsightsAnswer.parse(r.body) else null
-        } catch (_: ApiException) { null }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e   // a cancelled ask stays cancelled, so nothing is shown for it
+        } catch (_: Exception) { null }   // any failure at all: no tips, never an error or a crash
     }
 
     // Garmin, Oura, WHOOP

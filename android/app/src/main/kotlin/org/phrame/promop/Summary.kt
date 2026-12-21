@@ -1,5 +1,8 @@
 package org.phrame.promop
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.time.LocalDate
 
@@ -202,7 +205,7 @@ data class WorkoutInsightsAnswer(val pending: Boolean, val insights: WorkoutInsi
                 val t = arr!!.opt(i) as? JSONObject ?: return@mapNotNull null
                 val kind = text(t, "kind").let { k -> TipKind.values().firstOrNull { it.key == k } } ?: return@mapNotNull null
                 text(t, "text").takeIf { it.isNotEmpty() }?.let { WorkoutTip(kind, it) }
-            }
+            }.take(INSIGHTS_MAX_TIPS)
             val insights = WorkoutInsights(text(raw, "summary"), text(raw, "recent"), tips)
             val empty = insights.summary.isEmpty() && insights.recent.isEmpty() && tips.isEmpty()
             return WorkoutInsightsAnswer(pending, if (empty) null else insights)
@@ -213,24 +216,52 @@ data class WorkoutInsightsAnswer(val pending: Boolean, val insights: WorkoutInsi
 /** While the server is still writing the tips they are asked for again: after 6 seconds, at most three more times. */
 const val INSIGHTS_RETRIES = 3
 const val INSIGHTS_RETRY_MS = 6_000L
+/** The server writes at most four tips; no more than that are ever shown. */
+const val INSIGHTS_MAX_TIPS = 4
 
 /**
  * Asks for the workout tips and tells [show] what the panel should show now (null: no panel).
  * They are asked for only when the list has a workout ([hasWorkouts]); [current] is what is on screen.
+ * [account] is the record signed in right now: an answer that comes back after it changed belongs to another
+ * account, so it is dropped and there is no panel.
  * [fetch] is one request, null when it failed (an older server's 404, 401/403, no network): no panel.
  * Still pending after the last try, whatever is on screen stays and the asking stops.
+ * Cancelled (a newer load, sign-out), it shows nothing more and asks no more.
  */
 suspend fun loadWorkoutInsights(
-    hasWorkouts: Boolean, current: WorkoutInsights?,
+    hasWorkouts: Boolean, current: WorkoutInsights?, account: () -> String?,
     fetch: suspend () -> WorkoutInsightsAnswer?, show: (WorkoutInsights?) -> Unit,
 ) {
     if (!hasWorkouts) { show(null); return }
+    val who = account()
     var shown = current
     repeat(INSIGHTS_RETRIES + 1) { attempt ->
-        val answer = fetch() ?: run { show(null); return }
+        val answer = fetch().takeIf { account() == who } ?: run { show(null); return }
         shown = answer.shown(shown)
         show(shown)
         if (!answer.pending || attempt == INSIGHTS_RETRIES) return
         kotlinx.coroutines.delay(INSIGHTS_RETRY_MS)
     }
+}
+
+/**
+ * Keeps the asking for the workout tips in one place: one chain of requests at a time, a new [load] taking
+ * the place of the last, and [clear] (sign-out, account deletion) stopping it, so tips from one account never
+ * show for another. [show] is told what the panel should show now (null: no panel).
+ */
+class WorkoutTipsLoader(
+    private val scope: CoroutineScope, private val account: () -> String?,
+    private val fetch: suspend (base: String) -> WorkoutInsightsAnswer?, private val show: (WorkoutInsights?) -> Unit,
+) {
+    private var job: Job? = null
+    private var shown: WorkoutInsights? = null
+
+    fun load(base: String, hasWorkouts: Boolean) {
+        job?.cancel()
+        job = scope.launch { loadWorkoutInsights(hasWorkouts, shown, account, { fetch(base) }) { set(it) } }
+    }
+
+    fun clear() { job?.cancel(); set(null) }
+
+    private fun set(tips: WorkoutInsights?) { shown = tips; show(tips) }
 }

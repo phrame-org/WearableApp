@@ -1,7 +1,16 @@
 package org.phrame.promop
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -56,6 +65,14 @@ class WorkoutInsightsTest {
                      {"kind": "insight", "text": null}, {"kind": "insight", "text": "Kept."}]}}""")
         assertEquals(listOf(WorkoutTip(TipKind.INSIGHT, "Kept.")), a.insights!!.tips)
         assertEquals("", a.insights!!.recent)
+    }
+
+    @Test fun noMoreThanFourTipsAreKept() {
+        // The server writes at most four; the first four that can be read are shown, whatever arrives.
+        val six = (1..6).joinToString(", ") { """{"kind": "insight", "text": "Tip $it."}""" }
+        val a = WorkoutInsightsAnswer.parse("""{"available": true, "insights": {"summary": "Steady.", "tips": [{"kind": "nope", "text": "skipped"}, $six]}}""")
+        assertEquals(4, INSIGHTS_MAX_TIPS)
+        assertEquals(listOf("Tip 1.", "Tip 2.", "Tip 3.", "Tip 4."), a.insights!!.tips.map { it.text })
     }
 
     @Test fun missingOrWronglyTypedFieldsAreLeftOutNotAnError() {
@@ -132,6 +149,26 @@ class WorkoutInsightsTest {
         assertNull(api.workoutInsights(base))
     }
 
+    @Test fun aFailureThatIsNotAnApiExceptionIsNoTipsAndNeverACrash() = runTest {
+        store.userId = "u-1"; store.accessToken = "tok"
+        // Not an address at all: the request cannot even be built (an IllegalArgumentException, not an ApiException).
+        assertNull(api.workoutInsights("not an address"))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun aCancelledAskIsCancelledAndNotAnAnswerOfNoTips() = runTest {
+        store.userId = "u-1"; store.accessToken = "tok"
+        server.enqueue(MockResponse().setBody(full).setHeadersDelay(300, java.util.concurrent.TimeUnit.MILLISECONDS))
+        var outcome = "still asking"
+        val job = launch(Dispatchers.Default) {   // off the test thread, as the app asks off the main one
+            outcome = try { "answered: ${api.workoutInsights(base)}" } catch (e: CancellationException) { "cancelled" }
+        }
+        assertNotNull(server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS))   // the request is out
+        job.cancelAndJoin()
+        // Null here would reach the loader as "nothing to show" and wipe the panel.
+        assertEquals("cancelled", outcome)
+    }
+
     // shown or hidden
 
     private val old = WorkoutInsights("Old.", "", emptyList())
@@ -150,7 +187,7 @@ class WorkoutInsightsTest {
     private suspend fun run(script: List<WorkoutInsightsAnswer?>, hasWorkouts: Boolean = true, current: WorkoutInsights? = null): Run {
         var asked = 0
         val shown = mutableListOf<WorkoutInsights?>()
-        loadWorkoutInsights(hasWorkouts, current, fetch = { script[minOf(asked++, script.lastIndex)] }, show = { shown += it })
+        loadWorkoutInsights(hasWorkouts, current, { "u-1" }, fetch = { script[minOf(asked++, script.lastIndex)] }, show = { shown += it })
         return Run(asked, shown)
     }
 
@@ -192,5 +229,94 @@ class WorkoutInsightsTest {
         r = run(listOf(writing, null), current = old)
         assertEquals(2, r.asked)
         assertEquals(listOf(old, null), r.shown)
+    }
+
+    // cancelled, or another account
+
+    @Test fun anAskCancelledWhileItIsOutLeavesThePanelAloneAndAsksNoMore() = runTest {
+        var asked = 0
+        val shown = mutableListOf<WorkoutInsights?>()
+        // A newer load or sign-out cancels the job while the request is out.
+        val job = launch { loadWorkoutInsights(true, old, { "u-1" }, fetch = { asked++; awaitCancellation() }, show = { shown += it }) }
+        runCurrent()
+        job.cancelAndJoin()
+        advanceUntilIdle()
+        assertEquals(1, asked)
+        assertTrue(shown.isEmpty())
+    }
+
+    @Test fun cancelledDuringTheWaitItDoesNotAskAgain() = runTest {
+        var asked = 0
+        val shown = mutableListOf<WorkoutInsights?>()
+        val job = launch {
+            loadWorkoutInsights(true, old, { "u-1" }, fetch = { if (asked++ == 0) writing else WorkoutInsightsAnswer(false, new) }, show = { shown += it })
+        }
+        advanceTimeBy(3_000)   // half way through the six seconds
+        assertEquals(1, asked)
+        job.cancelAndJoin()
+        advanceUntilIdle()
+        assertEquals(1, asked)
+        assertEquals(listOf<WorkoutInsights?>(old), shown)   // the pending answer left the panel as it was; nothing after the cancel
+    }
+
+    @Test fun anAnswerForAnotherAccountIsDropped() = runTest {
+        // The person signed out and another signed in while the request was out.
+        var id: String? = "u-1"
+        val shown = mutableListOf<WorkoutInsights?>()
+        loadWorkoutInsights(true, old, { id }, fetch = { id = "u-2"; WorkoutInsightsAnswer(false, new) }, show = { shown += it })
+        assertEquals(listOf<WorkoutInsights?>(null), shown)
+        // Signed out, nobody signed in since.
+        id = "u-1"; shown.clear()
+        loadWorkoutInsights(true, old, { id }, fetch = { id = null; WorkoutInsightsAnswer(false, new) }, show = { shown += it })
+        assertEquals(listOf<WorkoutInsights?>(null), shown)
+        // The account changed while waiting for a pending note: the next answer is not shown either.
+        id = "u-1"; shown.clear()
+        var asked = 0
+        loadWorkoutInsights(true, null, { id }, show = { shown += it },
+            fetch = { if (asked++ == 0) writing else { id = "u-2"; WorkoutInsightsAnswer(false, new) } })
+        assertEquals(2, asked)
+        assertEquals(listOf<WorkoutInsights?>(null, null), shown)
+        // The same account throughout: shown.
+        id = "u-1"; shown.clear()
+        loadWorkoutInsights(true, old, { id }, fetch = { WorkoutInsightsAnswer(false, new) }, show = { shown += it })
+        assertEquals(listOf<WorkoutInsights?>(new), shown)
+    }
+
+    // sign-out and a newer load (what the view model's signOut and deleteAccount call)
+
+    @Test fun clearingRemovesTheTipsAndAnAnswerStillOnItsWayNeverShows() = runTest {
+        val shown = mutableListOf<WorkoutInsights?>()
+        val late = CompletableDeferred<WorkoutInsightsAnswer?>()
+        var asked = 0
+        val tips = WorkoutTipsLoader(this, { "u-1" }, { if (asked++ == 0) WorkoutInsightsAnswer(false, new) else late.await() }) { shown += it }
+        tips.load(base, hasWorkouts = true)
+        runCurrent()
+        assertEquals(listOf<WorkoutInsights?>(new), shown)
+        tips.load(base, hasWorkouts = true)   // a refresh, still out when the person signs out
+        runCurrent()
+        tips.clear()
+        assertEquals(listOf(new, null), shown)
+        late.complete(WorkoutInsightsAnswer(false, old))
+        advanceUntilIdle()
+        assertEquals(listOf(new, null), shown)
+        assertEquals(2, asked)
+    }
+
+    @Test fun aNewerLoadTakesThePlaceOfTheOneBefore() = runTest {
+        val shown = mutableListOf<WorkoutInsights?>()
+        val first = CompletableDeferred<WorkoutInsightsAnswer?>()
+        var asked = 0
+        val tips = WorkoutTipsLoader(this, { "u-1" }, { if (asked++ == 0) first.await() else WorkoutInsightsAnswer(false, new) }) { shown += it }
+        tips.load(base, hasWorkouts = true)
+        runCurrent()
+        tips.load(base, hasWorkouts = true)
+        first.complete(WorkoutInsightsAnswer(false, old))   // the older request answers last
+        advanceUntilIdle()
+        assertEquals(listOf<WorkoutInsights?>(new), shown)
+        // Then a refresh that finds no workouts: no panel, and nothing asked.
+        tips.load(base, hasWorkouts = false)
+        advanceUntilIdle()
+        assertEquals(listOf(new, null), shown)
+        assertEquals(2, asked)
     }
 }

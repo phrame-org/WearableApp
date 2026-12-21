@@ -176,6 +176,9 @@ struct WorkoutInsights: Equatable {
     /// About the last three days; empty when the server had nothing to say.
     let recent: String
     let tips: [Tip]
+
+    /// The server writes at most four tips; no more than that are ever shown.
+    static let maxTips = 4
 }
 
 /// One answer of the `workout-insights` route. `pending` means the note is still being written.
@@ -195,7 +198,7 @@ struct WorkoutInsightsAnswer: Equatable {
             guard let t = item as? [String: Any], let kind = WorkoutInsights.Kind(rawValue: text(t["kind"])) else { return nil }
             let words = text(t["text"])
             return words.isEmpty ? nil : WorkoutInsights.Tip(kind: kind, text: words)
-        }
+        }.prefix(WorkoutInsights.maxTips).map { $0 }
         let insights = WorkoutInsights(summary: text(raw["summary"]), recent: text(raw["recent"]), tips: tips)
         let empty = insights.summary.isEmpty && insights.recent.isEmpty && tips.isEmpty
         return WorkoutInsightsAnswer(pending: pending, insights: empty ? nil : insights)
@@ -214,23 +217,28 @@ enum WorkoutInsightsLoader {
 
     /// - hasWorkouts: the tips are asked for only when the list has a workout; with none there is no panel.
     /// - current: the tips on screen now.
+    /// - account: the record signed in right now. An answer that comes back after it changed belongs to
+    ///   another account: it is dropped and there is no panel.
     /// - fetch: one request; nil when it failed (an older server's 404, 401/403, no network), which means no panel.
+    /// - pause: waits the given nanoseconds between two tries.
     /// - show: called with what the panel should show now (nil: no panel).
     @MainActor
     static func run(hasWorkouts: Bool, current: WorkoutInsights?,
+                    account: () -> String?,
                     fetch: () async -> WorkoutInsightsAnswer?,
-                    pause: () async -> Void = { try? await Task.sleep(nanoseconds: retryDelay) },
+                    pause: (UInt64) async -> Void = { try? await Task.sleep(nanoseconds: $0) },
                     show: (WorkoutInsights?) -> Void) async {
         guard hasWorkouts else { show(nil); return }
+        let who = account()
         var current = current
         for attempt in 0...retries {
             let answer = await fetch()
             if Task.isCancelled { return }   // a newer load, or the screen went away: leave it as it is
-            guard let answer else { show(nil); return }
+            guard account() == who, let answer else { show(nil); return }
             current = answer.shown(over: current)
             show(current)
             guard answer.pending, attempt < retries else { return }
-            await pause()
+            await pause(retryDelay)
             if Task.isCancelled { return }
         }
     }

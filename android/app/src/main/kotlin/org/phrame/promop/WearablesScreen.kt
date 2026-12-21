@@ -183,7 +183,7 @@ private fun NoteCard(note: Note) {
  */
 @Composable
 private fun WorkoutTipsCard(tips: WorkoutInsights) {
-    NoteBubble("Workout tips") {
+    NoteBubble("AI-written workout tips") {
         if (tips.summary.isNotEmpty()) Labelled("Last 30 days", tips.summary, MaterialTheme.typography.bodyMedium)
         if (tips.recent.isNotEmpty()) Labelled("Last few days", tips.recent, MaterialTheme.typography.bodyMedium)
         tips.tips.forEach { Labelled(it.kind.label, it.text, MaterialTheme.typography.bodySmall) }

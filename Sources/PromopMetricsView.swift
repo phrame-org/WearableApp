@@ -177,18 +177,18 @@ struct PromopMetricsView: View {
     }
 
     /// The workout tips, asked for when the list has a workout. They load apart from the rest, so a note the
-    /// server is still writing (it is asked again for up to 18 s) never holds the refresh spinner, and a
-    /// failure shows nothing and leaves the list alone.
+    /// server is still writing never holds the refresh spinner: the server can hold each of the four requests
+    /// for up to 12 s, with 6 s between them, so the asking can last about a minute. A failure shows nothing
+    /// and leaves the list alone.
     private func loadTips() {
         tipsTask?.cancel()
-        let host = model.host, who = PromopAPI.userId
+        let host = model.host
         let hasWorkouts = workouts?.isEmpty == false
         tipsTask = Task { @MainActor in
-            await WorkoutInsightsLoader.run(hasWorkouts: hasWorkouts, current: workoutTips, fetch: {
-                let answer = await PromopAPI.workoutInsights(host: host)
-                // An answer for the account that asked, never for one signed in since.
-                return PromopAPI.userId == who ? answer : nil
-            }, show: { workoutTips = $0 })
+            await WorkoutInsightsLoader.run(hasWorkouts: hasWorkouts, current: workoutTips,
+                                            account: { PromopAPI.userId },
+                                            fetch: { await PromopAPI.workoutInsights(host: host) },
+                                            show: { workoutTips = $0 })
         }
     }
 
