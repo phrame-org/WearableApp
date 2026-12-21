@@ -24,6 +24,14 @@ fun syncInstant(iso: String?): Instant? = runCatching { OffsetDateTime.parse(iso
 fun latestSync(statuses: Collection<ConnectionStatus>): Instant? =
     statuses.filter { it.connected }.mapNotNull { syncInstant(it.lastSyncAt) }.maxOrNull()
 
+/**
+ * The "Last sync" time of the Wearables screen: the newer of what the summary says arrived last (any
+ * source, and read with the phone's own token) and the connected accounts' own times (which need the web
+ * session, but move the moment a Refresh has read them).
+ */
+fun lastSync(summary: Summary?, statuses: Collection<ConnectionStatus>): Instant? =
+    listOfNotNull(syncInstant(summary?.lastReceivedAt), latestSync(statuses)).maxOrNull()
+
 /** A sync time as this phone writes one, in its own time zone: "21 Dec 2026, 14:03". */
 fun Instant.shownAsSyncTime(zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
     atZone(zone).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale))

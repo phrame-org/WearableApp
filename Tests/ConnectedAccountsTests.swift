@@ -219,6 +219,38 @@ final class ConnectedAccountsTests: XCTestCase {
         XCTAssertNil(SyncTime.instant("yesterday")); XCTAssertNil(SyncTime.instant(nil))
     }
 
+    func testGarminsTimeIsItsLastPush() async throws {
+        // Garmin pushes, so its connection says last_push_at where Oura and WHOOP say last_sync_at (#54).
+        StubProtocol.handler = { _ in (200, ["configured": true, "connected": true, "last_push_at": "2026-12-21T15:10:00+00:00"]) }
+        let one = try await AccountAPI.connection(base: base, .garmin)
+        XCTAssertEqual(one.lastSyncAt, "2026-12-21T15:10:00+00:00")
+        let all = await AccountAPI.connections(base: base)
+        XCTAssertEqual(all.status[.garmin]?.lastSyncAt, "2026-12-21T15:10:00+00:00")
+        StubProtocol.handler = { _ in (200, ["configured": true, "connected": true, "last_push_at": NSNull()]) }
+        let never = try await AccountAPI.connection(base: base, .garmin)
+        XCTAssertNil(never.lastSyncAt)
+    }
+
+    func testLastSyncIsTheNewerOfTheSummarysArrivalAndTheAccountsOwnTimes() throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let body = #"{"last_sync_at":"2026-12-21T00:00:00+00:00","last_received_at":"2026-12-21T16:20:00+00:00","coverage_ratio":null,"metrics":[]}"#
+        let summary = try decoder.decode(Summary.self, from: Data(body.utf8))
+        XCTAssertEqual(summary.lastReceivedAt, "2026-12-21T16:20:00+00:00")
+        let arrived = ISO8601DateFormatter().date(from: "2026-12-21T16:20:00Z")!
+        let earlier = ISO8601DateFormatter().date(from: "2026-12-21T14:00:00Z")!
+        let later = ISO8601DateFormatter().date(from: "2026-12-21T17:00:00Z")!
+        XCTAssertEqual(SyncTime.lastSync(received: summary.lastReceivedAt, accounts: earlier), arrived)
+        XCTAssertEqual(SyncTime.lastSync(received: summary.lastReceivedAt, accounts: later), later)
+        // With no web session the accounts are not read: the summary's time alone is shown.
+        XCTAssertEqual(SyncTime.lastSync(received: summary.lastReceivedAt, accounts: nil), arrived)
+        // A server from before last_received_at.
+        let old = try decoder.decode(Summary.self, from: Data(#"{"last_sync_at":null,"coverage_ratio":null,"metrics":[]}"#.utf8))
+        XCTAssertNil(old.lastReceivedAt)
+        XCTAssertEqual(SyncTime.lastSync(received: old.lastReceivedAt, accounts: earlier), earlier)
+        XCTAssertNil(SyncTime.lastSync(received: nil, accounts: nil))
+    }
+
     func testAnAccountsLastSyncIsShownAsATimeNotAsSent() {
         let line = ConnectionStatus(connected: true, lastSyncAt: "2026-12-21T14:03:22.123456+00:00").lastSyncLine
         XCTAssertNotNil(line)

@@ -240,7 +240,10 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null,
         val j = r.json()
         if (r.code != 200 || j == null) throw ApiException(failure(r.body, r.code), r.code)
         return ConnectionStatus(j.optBoolean("configured", true), j.optBoolean("connected"),
-            if (j.isNull("last_sync_at")) null else j.optString("last_sync_at").ifEmpty { null })
+            // Oura and WHOOP say when they were last read; Garmin, which pushes, says when it last pushed.
+            listOf("last_sync_at", "last_push_at").firstNotNullOfOrNull { k ->
+                if (j.isNull(k)) null else j.optString(k).ifEmpty { null }
+            })
     }
 
     /** Promop's consent page for the signed-in patient; the consent is tied to this session's cookie. */

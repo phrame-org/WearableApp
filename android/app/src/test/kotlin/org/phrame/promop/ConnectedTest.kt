@@ -220,6 +220,32 @@ class ConnectedTest {
         assertNull(syncInstant("yesterday")); assertNull(syncInstant(null))
     }
 
+    @Test fun garminsTimeIsItsLastPush() = runTest {
+        // Garmin pushes, so its connection says last_push_at where Oura and WHOOP say last_sync_at (#54).
+        reply(200, """{"configured":true,"connected":true,"connected_at":"2026-12-01T08:00:00+00:00","last_push_at":"2026-12-21T15:10:00+00:00"}""")
+        assertEquals("2026-12-21T15:10:00+00:00", api.connection(base, Service.GARMIN).lastSyncAt)
+        reply(200, """{"configured":true,"connected":true,"last_push_at":null}""")
+        assertNull(api.connection(base, Service.GARMIN).lastSyncAt)
+    }
+
+    @Test fun lastSyncIsTheNewerOfTheSummarysArrivalAndTheAccountsOwnTimes() {
+        val body = """{"last_sync_at":"2026-12-21T00:00:00+00:00","last_received_at":"2026-12-21T16:20:00.5+00:00","coverage_ratio":null,"metrics":[]}"""
+        val summary = Summary.parse(body)!!
+        assertEquals("2026-12-21T16:20:00.5+00:00", summary.lastReceivedAt)
+        val earlier = ConnectionStatus(connected = true, lastSyncAt = "2026-12-21T14:00:00+00:00")
+        val later = ConnectionStatus(connected = true, lastSyncAt = "2026-12-21T17:00:00+00:00")
+        assertEquals(Instant.parse("2026-12-21T16:20:00.5Z"), lastSync(summary, listOf(earlier)))
+        assertEquals(Instant.parse("2026-12-21T17:00:00Z"), lastSync(summary, listOf(earlier, later)))
+        // With no web session the accounts are not read: the summary's time alone is shown.
+        assertEquals(Instant.parse("2026-12-21T16:20:00.5Z"), lastSync(summary, emptyList()))
+        // A server from before last_received_at, and one where nothing has arrived.
+        val old = Summary.parse("""{"last_sync_at":"2026-12-21T00:00:00+00:00","coverage_ratio":null,"metrics":[]}""")!!
+        assertNull(old.lastReceivedAt)
+        assertEquals(Instant.parse("2026-12-21T14:00:00Z"), lastSync(old, listOf(earlier)))
+        assertNull(Summary.parse("""{"last_sync_at":null,"last_received_at":null,"coverage_ratio":null,"metrics":[]}""")!!.lastReceivedAt)
+        assertNull(lastSync(null, emptyList()))
+    }
+
     @Test fun aSyncTimeIsShownInThePhonesZone() {
         val shown = Instant.parse("2026-12-21T02:30:00Z").shownAsSyncTime(ZoneId.of("America/Denver"), Locale.US)
         assertTrue(shown, shown.contains("Dec 20, 2026") && shown.contains("7:30"))

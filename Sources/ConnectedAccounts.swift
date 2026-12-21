@@ -22,6 +22,12 @@ struct ConnectionStatus: Equatable {
     var connected = false
     var lastSyncAt: String?
 
+    /// Oura and WHOOP say when they were last read (`last_sync_at`); Garmin, which pushes, says when it
+    /// last pushed (`last_push_at`).
+    static func time(_ o: [String: Any]) -> String? {
+        (o["last_sync_at"] as? String) ?? (o["last_push_at"] as? String)
+    }
+
     /// The account's "Last sync" line; a time this app cannot read is shown as sent.
     var lastSyncLine: String? {
         lastSyncAt.map { "Last sync \(SyncTime.instant($0).map(SyncTime.shown) ?? $0)" }
@@ -45,6 +51,13 @@ enum SyncTime {
     /// When a connected account was last read: the newest of their times, nil when none has one.
     static func latest(_ statuses: [ConnectionStatus]) -> Date? {
         statuses.filter(\.connected).compactMap { instant($0.lastSyncAt) }.max()
+    }
+
+    /// The "Last sync" time of the Wearables screen: the newer of what the summary says arrived last (any
+    /// source, and read with the phone's own token) and the connected accounts' own times (which need the
+    /// web session, but move the moment a refresh has read them).
+    static func lastSync(received: String?, accounts: Date?) -> Date? {
+        [instant(received), accounts].compactMap { $0 }.max()
     }
 
     /// A sync time in the phone's own zone and format.
@@ -113,7 +126,7 @@ extension AccountAPI {
         }
         return ConnectionStatus(configured: o["configured"] as? Bool ?? true,
                                 connected: o["connected"] as? Bool ?? false,
-                                lastSyncAt: o["last_sync_at"] as? String)
+                                lastSyncAt: ConnectionStatus.time(o))
     }
 
     /// Promop's consent page for the signed-in patient. The consent is tied to this session's cookie.
@@ -201,7 +214,7 @@ extension AccountAPI {
             guard code == 200, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
             found[s] = ConnectionStatus(configured: o["configured"] as? Bool ?? true,
                                         connected: o["connected"] as? Bool ?? false,
-                                        lastSyncAt: o["last_sync_at"] as? String)
+                                        lastSyncAt: ConnectionStatus.time(o))
         }
         return (found, refused < WearableService.allCases.count)
     }

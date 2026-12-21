@@ -70,8 +70,8 @@ fun WearablesScreen(vm: AppViewModel) {
                     if (vm.loadError.isNotEmpty()) Text(vm.loadError, color = MaterialTheme.colorScheme.error)
                     if (vm.refreshNote.isNotEmpty()) Text(vm.refreshNote, style = MaterialTheme.typography.bodySmall)
                     vm.summary?.let { s ->
-                        // When an account was last read (a real time), then the day the figures run to.
-                        latestSync(vm.services.values)?.let { Text("Last sync ${it.shownAsSyncTime()}", style = MaterialTheme.typography.bodySmall) }
+                        // When data last arrived (a real time), then the day the figures run to.
+                        lastSync(s, vm.services.values)?.let { Text("Last sync ${it.shownAsSyncTime()}", style = MaterialTheme.typography.bodySmall) }
                         s.dataThrough?.let {
                             Text("Data through ${it.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM))}",
                                 style = MaterialTheme.typography.bodySmall)
