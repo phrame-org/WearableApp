@@ -243,7 +243,7 @@ fun sourceColor(key: String): Color = when (key.lowercase()) {
 
 @Composable
 private fun Tile(spec: Spec, metric: Metric?, modifier: Modifier, onClick: () -> Unit = {}) {
-    val shown = metric.display(spec.digits)
+    val shown = metric.display(spec.digits, spec.signed)
     val split = metric?.sources.orEmpty().filter { s -> s.days.any { it.inWindow } || s.number != null }
     Card(onClick, modifier.heightIn(min = 112.dp), shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -257,7 +257,7 @@ private fun Tile(spec: Spec, metric: Metric?, modifier: Modifier, onClick: () ->
                 // The newest day the figure covers (yesterday's steps, last night's sleep, today's weight), on the right.
                 latest?.let { d ->
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(formatNumber(d.value, spec.digits), style = MaterialTheme.typography.titleMedium,
+                        Text(formatNumber(d.value, spec.digits, spec.signed), style = MaterialTheme.typography.titleMedium,
                             color = LATEST_GREEN, maxLines = 1)   // green: apart from the averages
                         Text(dayLabel(d.date), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
@@ -268,7 +268,7 @@ private fun Tile(spec: Spec, metric: Metric?, modifier: Modifier, onClick: () ->
                 split.forEach { s ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(8.dp).background(sourceColor(s.key), CircleShape))
-                        Text("${s.label} ${s.number?.let { formatNumber(it, spec.digits) } ?: "—"}",
+                        Text("${s.label} ${s.number?.let { formatNumber(it, spec.digits, spec.signed) } ?: "—"}",
                             style = MaterialTheme.typography.labelSmall, color = sourceColor(s.key), maxLines = 1)
                     }
                 }
