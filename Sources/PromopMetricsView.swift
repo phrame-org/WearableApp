@@ -83,10 +83,7 @@ struct PromopMetricsView: View {
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
-        NavigationView {
-            VStack(spacing: 0) {
-            // One tab per section, as on the web and on Android.
-            if summary != nil { SectionTabs(titles: shownGroups.map { ($0.key, $0.title) }, selected: $selectedKey) }
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if let error { Text(error).font(.footnote).foregroundColor(.red) }
@@ -117,6 +114,9 @@ struct PromopMetricsView: View {
                 }
                 .padding()
             }
+            // One tab per section, always pinned below the nav bar (as on Android), so the ScrollView stays primary.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                SectionTabs(titles: shownGroups.map { ($0.key, $0.title) }, selected: $selectedKey)
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Wearables")
@@ -130,7 +130,6 @@ struct PromopMetricsView: View {
             .onChange(of: model.connected) { clearTips(); lastSync = nil; refreshNote = nil }
             .sheet(item: $picked) { MetricDetail(spec: $0.spec, metric: $0.metric) }
         }
-        .navigationViewStyle(.stack)
     }
 
     /// Gait & Mobility is shown only when the patient has something in it.
@@ -634,6 +633,8 @@ private struct SectionTabs: View {
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.systemBackground))
         .overlay(Divider(), alignment: .bottom)
     }
