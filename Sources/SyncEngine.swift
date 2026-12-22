@@ -21,6 +21,7 @@ final class SyncEngine: ObservableObject {
     static let shared = SyncEngine()
 
     static let hostKey = "promop.host"
+    static let appleHealthKey = "promop.appleHealthSync"
     /// The app's own background task. Listed in `BGTaskSchedulerPermittedIdentifiers`.
     /// A processing task, not an app-refresh task: iOS keeps one pending refresh request per
     /// app and the SDK already uses it.
@@ -55,7 +56,12 @@ final class SyncEngine: ObservableObject {
     }
 
     var savedHost: String? { UserDefaults.standard.string(forKey: Self.hostKey) }
-    var connected: Bool { savedHost != nil && sdk.isSessionValid }
+    /// True when this phone has a Promop token in the Keychain (can read Wearables from Promop).
+    var hasToken: Bool { savedHost != nil && sdk.isSessionValid }
+    /// True when Apple Health sync is connected on this phone (not merely reading Garmin/Oura/WHOOP).
+    var connected: Bool {
+        hasToken && (sdk.isSyncActive || UserDefaults.standard.bool(forKey: Self.appleHealthKey))
+    }
     var isStale: Bool {
         guard let lastSent else { return false }
         return Date().timeIntervalSince(lastSent) > Self.staleAfter
@@ -171,6 +177,7 @@ final class SyncEngine: ObservableObject {
 
     /// Call after a code was redeemed and sync was started by hand.
     func didConnect() {
+        UserDefaults.standard.set(true, forKey: Self.appleHealthKey)
         lastReassert = Date()
         authError = nil
         scheduleTask()
@@ -178,6 +185,7 @@ final class SyncEngine: ObservableObject {
     }
 
     func didDisconnect() {
+        UserDefaults.standard.removeObject(forKey: Self.appleHealthKey)
         if let q = exerciseObserver { store.stop(q); exerciseObserver = nil }
         if let type = HKObjectType.quantityType(forIdentifier: .appleExerciseTime) {
             store.disableBackgroundDelivery(for: type) { _, _ in }

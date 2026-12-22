@@ -102,21 +102,16 @@ final class WearableMetrics: ObservableObject {
         }
         let na = "Apple Health does not record this."
 
-        groups = [
-            MetricGroup(id: "cardio", title: "Cardiovascular", tiles: [
-                t("rhr", "Resting heart rate", "bpm", rhr, 0),
-                t("sdnn", "HRV SDNN", "ms", sdnn),
-                t("rmssd", "HRV RMSSD", "ms", nil, note: na),
-                t("hrmean", "Avg daily heart rate", "bpm", Self.mean(hrMean)),
-                t("hrmax", "Avg daily max heart rate", "bpm", Self.mean(hrMax)),
-                t("sys", "Avg systolic BP", "mmHg", sys),
-                t("dia", "Avg diastolic BP", "mmHg", dia),
-                t("hrmin", "Avg daily min heart rate", "bpm", Self.mean(hrMin)),
-            ]),
-            MetricGroup(id: "resp", title: "Respiratory", tiles: [
-                t("spo2min", "Min SpO\u{2082}", "%", spo2Min.map { $0 * 100 }),
-                t("spo2avg", "Avg SpO\u{2082}", "%", spo2Avg.map { $0 * 100 }),
-                t("resp", "Respiratory rate", "breaths/min", resp),
+        var built: [MetricGroup] = [
+            MetricGroup(id: "activity", title: "Activity", tiles: [
+                t("steps", "Daily steps", "steps", Self.median(steps), 0),
+                t("workout", "Workout minutes", "min per workout day", workout, 0),
+                t("dist", "Distance", "km/day", Self.mean(dist), 2),
+                t("flights", "Flights climbed", "per day", Self.mean(flights), 0),
+                t("active", "Active energy", "kcal/day", Self.mean(active), 0),
+                t("basal", "Basal energy", "kcal/day", Self.mean(basal), 0),
+                t("total", "Total energy", "kcal/day", Self.mean(total), 0),
+                t("sedentary", "Sedentary time", "hrs/day", nil, note: na),
             ]),
             MetricGroup(id: "sleep", title: "Sleep", tiles: [
                 t("sleep", "Avg sleep duration", "hrs", sleep.total),
@@ -126,11 +121,6 @@ final class WearableMetrics: ObservableObject {
                 t("awake", "Avg time awake at night", "hrs", sleep.awake),
                 t("inbed", "Avg time in bed", "hrs", nil, note: na),
             ]),
-            MetricGroup(id: "fitness", title: "Fitness", tiles: [
-                t("vo2", "VO\u{2082} max", "mL/kg/min", vo2),
-                t("dist", "Distance", "km/day", Self.mean(dist), 2),
-                t("flights", "Flights climbed", "per day", Self.mean(flights), 0),
-            ]),
             MetricGroup(id: "body", title: "Body", tiles: [
                 t("mass", "Body mass", "kg", mass),
                 t("bmi", "Body mass index", "kg/m\u{00B2}", bmi),
@@ -139,23 +129,29 @@ final class WearableMetrics: ObservableObject {
                 t("muscle", "Muscle mass", "kg", nil, note: na),
                 t("bone", "Bone mass", "kg", nil, note: na),
             ]),
-            MetricGroup(id: "energy", title: "Energy", tiles: [
-                t("active", "Active energy", "kcal/day", Self.mean(active), 0),
-                t("basal", "Basal energy", "kcal/day", Self.mean(basal), 0),
-                t("total", "Total energy", "kcal/day", Self.mean(total), 0),
-                t("sedentary", "Sedentary time", "hrs/day", nil, note: na),
-            ]),
-            MetricGroup(id: "activity", title: "Activity", tiles: [
-                t("steps", "Daily steps", "steps", Self.median(steps), 0),
-                t("workout", "Workout minutes", "min per workout day", workout, 0),
-            ]),
-            MetricGroup(id: "gait", title: "Gait & mobility", tiles: [
-                t("speed", "Walking speed", "km/hr", speed.map { $0 * 3.6 }, 2),
-                t("steplen", "Step length", "cm", stepLen.map { $0 * 100 }),
-                t("dsp", "Double support", "%", dsp.map { $0 * 100 }),
-                t("walkhr", "Walking heart rate", "bpm", walkHR, 0),
+            MetricGroup(id: "cardiovascular", title: "Heart", tiles: [
+                t("rhr", "Resting heart rate", "bpm", rhr, 0),
+                t("hrmax", "Avg daily max heart rate", "bpm", Self.mean(hrMax)),
+                t("hrmin", "Avg daily min heart rate", "bpm", Self.mean(hrMin)),
+                t("hrmean", "Avg daily heart rate", "bpm", Self.mean(hrMean)),
+                t("sys", "Avg systolic BP", "mmHg", sys),
+                t("dia", "Avg diastolic BP", "mmHg", dia),
+                t("rmssd", "HRV RMSSD", "ms", nil, note: na),
+                t("sdnn", "HRV SDNN", "ms", sdnn),
+                t("spo2min", "Min SpO\u{2082}", "%", spo2Min.map { $0 * 100 }),
+                t("spo2avg", "Avg SpO\u{2082}", "%", spo2Avg.map { $0 * 100 }),
+                t("resp", "Respiratory rate", "breaths/min", resp),
+                t("vo2", "VO\u{2082} max", "mL/kg/min", vo2),
             ]),
         ]
+        let gait = MetricGroup(id: "gait-mobility", title: "Gait", tiles: [
+            t("speed", "Walking speed", "km/hr", speed.map { $0 * 3.6 }, 2),
+            t("steplen", "Step length", "cm", stepLen.map { $0 * 100 }),
+            t("dsp", "Double support", "%", dsp.map { $0 * 100 }),
+            t("walkhr", "Walking heart rate", "bpm", walkHR, 0),
+        ])
+        if gait.tiles.contains(where: { $0.value != nil }) { built.append(gait) }
+        groups = built
         updated = Date()
     }
 

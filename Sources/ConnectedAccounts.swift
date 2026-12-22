@@ -413,6 +413,12 @@ struct SettingsView: View {
                         }
                     }
                 }
+                Section {
+                    if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+                       let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String {
+                        Text("Version \(v) (\(b))").font(.footnote).foregroundColor(.secondary)
+                    }
+                }
             }
             .navigationTitle("Settings")
             .confirmationDialog("Sign out? This phone stops sending Health data until you sign in again. Data already sent stays in your record.",

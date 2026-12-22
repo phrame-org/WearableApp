@@ -55,6 +55,19 @@ struct SyncView: View {
                             }
                     }
                     Section { Button("Disconnect", role: .destructive) { model.disconnect() } }
+                } else if model.accountEmail != nil {
+                    Section(footer: Text("Your account is signed in, so the Wearables tab shows your Promop record (Garmin, Oura, WHOOP). Connect Apple Health below if you also want to send data from this iPhone or an Apple Watch.")) {
+                        Text([model.accountEmail, AccountAPI.normalized(model.host)?.replacingOccurrences(of: "https://", with: "")]
+                            .compactMap { $0 }.joined(separator: " · "))
+                            .font(.footnote).foregroundColor(.secondary)
+                        Button(model.busy ? "Connecting…" : "Connect Apple Health") {
+                            Task {
+                                if let message = await model.connectThisPhone() { model.status = message }
+                            }
+                        }
+                        .disabled(model.busy)
+                    }
+                    Section { Button("Sign out", role: .destructive) { model.disconnect() } }
                 } else {
                     Section(footer: Text("Sign in or create an account, and pick your wearable.")) {
                         Button("Set up with an account") { model.restartOnboarding() }

@@ -208,7 +208,7 @@ struct OnboardingView: View {
                     Button {
                         switch w {
                         case .apple: go(.apple)
-                        case .none: model.finishOnboarding()
+                        case .none: Task { await finishWithoutApple() }
                         default: go(.other(w))
                         }
                     } label: { Label(w.rawValue, systemImage: w.icon) }
@@ -236,6 +236,14 @@ struct OnboardingView: View {
         model.finishOnboarding()
     }
 
+    /// Garmin, Oura, WHOOP or "no wearable yet": still redeem a record token so the Wearables tab
+    /// shows Promop's tabbed analytics instead of falling back to on-device Apple Health.
+    private func finishWithoutApple() async {
+        working = true; error = ""; defer { working = false }
+        _ = await model.ensureRecordToken()
+        model.finishOnboarding()
+    }
+
     // MARK: 5. Garmin, Oura, WHOOP
 
     private func otherStep(_ w: Wearable) -> some View {
@@ -260,7 +268,7 @@ struct OnboardingView: View {
             }
             Section(footer: Text("If you also wear an Apple Watch, or just carry this iPhone, you can add Apple Health too.")) {
                 Button("Also connect Apple Health") { go(.apple) }
-                Button("Done") { model.finishOnboarding() }
+                Button("Done") { Task { await finishWithoutApple() } }
                 Button("Back") { go(.device) }.foregroundColor(.secondary)
             }
         }
