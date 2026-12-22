@@ -32,7 +32,7 @@ fun MetricDetail(spec: Spec, metric: Metric?, onClose: () -> Unit) {
                 Text(spec.label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 TextButton(onClose) { Text("Done") }
             }
-            val shown = metric.display(spec.digits)
+            val shown = metric.display(spec.digits, spec.signed)
             if (shown != null) {
                 val latest = if (metric?.number != null) metric.latestDay() else null
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -42,7 +42,7 @@ fun MetricDetail(spec: Spec, metric: Metric?, onClose: () -> Unit) {
                     }
                     latest?.let { d ->
                         Column(horizontalAlignment = Alignment.End) {
-                            Text(formatNumber(d.value, spec.digits), style = MaterialTheme.typography.headlineSmall, color = LATEST_GREEN)
+                            Text(formatNumber(d.value, spec.digits, spec.signed), style = MaterialTheme.typography.headlineSmall, color = LATEST_GREEN)
                             Text(dayLabel(d.date), style = MaterialTheme.typography.labelSmall)
                         }
                     }
@@ -67,15 +67,16 @@ fun MetricDetail(spec: Spec, metric: Metric?, onClose: () -> Unit) {
                     FilterChip(perDevice, { perDevice = true }, label = { Text("By device") })
                 }
                 DetailChart(series, metric?.windowStart, metric?.windowEnd, if (perDevice) null else metric?.number, spec.digits, spec.unit,
-                    Modifier.fillMaxWidth().height(220.dp))
+                    Modifier.fillMaxWidth().height(220.dp), spec.signed)
                 Text("Shaded: the 30-day window the average covers. Faded points fall outside it.", style = MaterialTheme.typography.labelSmall)
+                if (spec.signed) Text("Solid line at 0: your own baseline.", style = MaterialTheme.typography.labelSmall)
             }
             if (devices.size > 1) {
                 Text("By device", style = MaterialTheme.typography.titleMedium)
                 devices.forEach { s ->
                     Row(Modifier.fillMaxWidth()) {
                         Text(s.label, Modifier.weight(1f), color = sourceColor(s.key))
-                        Text(s.number?.let { formatNumber(it, spec.digits) } ?: "—")
+                        Text(s.number?.let { formatNumber(it, spec.digits, spec.signed) } ?: "—")
                     }
                 }
             }
@@ -85,13 +86,10 @@ fun MetricDetail(spec: Spec, metric: Metric?, onClose: () -> Unit) {
 
 @Composable
 private fun DetailChart(series: List<Pair<Color, List<Day>>>, from: java.time.LocalDate?, to: java.time.LocalDate?,
-                        average: Double?, digits: Int, unit: String, modifier: Modifier) {
+                        average: Double?, digits: Int, unit: String, modifier: Modifier, signed: Boolean = false) {
     val all = series.flatMap { it.second }
     if (all.isEmpty()) { Spacer(modifier); return }
-    val lo0 = all.minOf { it.value }.let { if (average != null) minOf(it, average) else it }
-    val hi0 = all.maxOf { it.value }.let { if (average != null) maxOf(it, average) else it }
-    val pad = ((hi0 - lo0) * 0.08).takeIf { it > 0 } ?: 1.0
-    val lo = lo0 - pad; val hi = hi0 + pad
+    val (lo, hi) = chartRange(all.map { it.value }, average, includeZero = signed)
     val first = all.minOf { it.date.toEpochDay() }; val last = all.maxOf { it.date.toEpochDay() }
     val span = (last - first).takeIf { it > 0 } ?: 1L
     val shade = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
@@ -100,7 +98,7 @@ private fun DetailChart(series: List<Pair<Color, List<Day>>>, from: java.time.Lo
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val ticks = (0..4).map { lo + (hi - lo) * it / 4 }
-    val labels = ticks.map { formatNumber(it, digits) }
+    val labels = ticks.map { formatNumber(it, digits, signed) }
     val axisWidth = with(LocalDensity.current) {
         (labels.maxOf { measurer.measure(it, labelStyle).size.width } + 8.dp.toPx()).toDp()
     }
@@ -122,6 +120,8 @@ private fun DetailChart(series: List<Pair<Color, List<Day>>>, from: java.time.Lo
                 val a = x(from).coerceIn(0f, size.width); val b = x(to).coerceIn(0f, size.width)
                 drawRect(shade, Offset(a, 0f), androidx.compose.ui.geometry.Size(b - a, size.height))
             }
+            // What a signed metric's days are read against: above the line is over the baseline, below it under.
+            if (signed) drawLine(rule, Offset(0f, y(0.0)), Offset(size.width, y(0.0)), 2f)
             average?.let { drawLine(rule, Offset(0f, y(it)), Offset(size.width, y(it)), 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))) }
             series.forEach { (color, days) ->
                 val sorted = days.sortedBy { it.date }

@@ -73,12 +73,22 @@ enum MetricValue: Decodable {
 
     var number: Double? { if case .number(let n) = self { return n } else { return nil } }
 
-    func text(digits: Int) -> String {
+    func text(digits: Int, signed: Bool = false) -> String {
         switch self {
-        case .number(let n): return n.formatted(.number.precision(.fractionLength(digits)))
+        case .number(let n): return MetricValue.shown(n, digits: digits, signed: signed)
         case .text(let s):
             return s == "insufficient_data" ? "Not enough data" : s.replacingOccurrences(of: "_", with: " ").capitalized
         }
+    }
+
+    /// A number as a tile shows it. A signed one (a difference from a baseline, which is as often below zero
+    /// as above) says which side it is on: "+0.30", "-0.12", and "0.00" for zero or what rounds to it.
+    static func shown(_ n: Double, digits: Int, signed: Bool = false, locale: Locale = .current) -> String {
+        let style = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(digits)).locale(locale)
+        guard signed else { return n.formatted(style) }
+        let scale = pow(10, Double(digits))
+        let roundsToZero = (n * scale).rounded() == 0   // never "-0.00"
+        return (roundsToZero ? 0 : n).formatted(style.sign(strategy: .always(includingZero: false)))
     }
 }
 

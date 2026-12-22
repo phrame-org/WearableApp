@@ -65,7 +65,11 @@ data class Summary(val lastSyncAt: String?, val coverage: Double?, val metrics: 
     }
 }
 
-class Spec(val field: String, val label: String, val unit: String, val digits: Int)
+/**
+ * One tile. [signed] marks a difference from a baseline: its values go below zero, are shown with their
+ * sign, and its chart keeps zero in view.
+ */
+class Spec(val field: String, val label: String, val unit: String, val digits: Int, val signed: Boolean = false)
 /** Tiles shown only when there is a figure for them (the rest always show, empty or not). */
 val HIDDEN_WHEN_EMPTY = setOf("hrv_sdnn_avg_30d", "total_energy_per_day_30d", "sleep_efficiency_pct_avg_30d")
 
@@ -102,7 +106,9 @@ val SECTIONS = listOf(
         Spec("body_fat_pct_avg_30d", "Body fat", "%", 1),
         Spec("body_water_pct_avg_30d", "Body water", "%", 1),
         Spec("muscle_mass_kg_avg_30d", "Muscle mass", "kg", 1),
-        Spec("bone_mass_kg_avg_30d", "Bone mass", "kg", 1))),
+        Spec("bone_mass_kg_avg_30d", "Bone mass", "kg", 1),
+        // The night's skin temperature against the wearer's own baseline (Oura, Garmin, WHOOP).
+        Spec("skin_temp_deviation_avg_30d", "Skin Temp. vs Baseline", "°C", 2, signed = true))),
     Section("cardiovascular", "Heart", listOf(
         Spec("resting_heart_rate_avg_30d", "Resting heart rate", "bpm", 0),
         Spec("heart_rate_max_avg_30d", "Avg daily max heart rate", "bpm", 1),
@@ -123,13 +129,36 @@ val SECTIONS = listOf(
         Spec("walking_hr_avg_30d", "Walking heart rate", "bpm", 0))),
 )
 
-/** A number as a tile shows it. */
-fun formatNumber(value: Double, digits: Int): String = "%.${digits}f".format(value)
+/**
+ * A number as a tile shows it. A [signed] one (a difference from a baseline, which is as often below zero as
+ * above) says which side it is on: "+0.30", "-0.12", and "0.00" for zero or what rounds to it.
+ */
+fun formatNumber(value: Double, digits: Int, signed: Boolean = false): String {
+    val shown = "%.${digits}f".format(value)
+    if (!signed) return shown
+    val rounded = "%.${digits}f".format(java.util.Locale.ROOT, value).toDouble()
+    return when {
+        rounded > 0 -> "+$shown"
+        rounded < 0 -> shown
+        else -> "%.${digits}f".format(0.0)   // never "-0.00"
+    }
+}
+
+/**
+ * The lowest and highest value a chart's axis runs between: the days and the average, with a little room
+ * above and below. [includeZero] keeps zero in view, for a metric whose days are read against it.
+ */
+fun chartRange(values: List<Double>, average: Double? = null, includeZero: Boolean = false): Pair<Double, Double> {
+    val all = values + listOfNotNull(average, if (includeZero) 0.0 else null)
+    val lo = all.min(); val hi = all.max()
+    val pad = ((hi - lo) * 0.08).takeIf { it > 0 } ?: 1.0
+    return lo - pad to hi + pad
+}
 
 /** A metric's value as shown on a tile. */
-fun Metric?.display(digits: Int): String? {
+fun Metric?.display(digits: Int, signed: Boolean = false): String? {
     this ?: return null
-    number?.let { return "%.${digits}f".format(it) }
+    number?.let { return formatNumber(it, digits, signed) }
     return text?.let { if (it == "insufficient_data") "Not enough data" else it.replace('_', ' ').replaceFirstChar(Char::uppercase) }
 }
 

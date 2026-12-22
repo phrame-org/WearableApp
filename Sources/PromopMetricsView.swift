@@ -2,7 +2,9 @@ import SwiftUI
 import Charts
 
 /// Display details for each aggregate, grouped as on the web Wearables tab.
-private struct Spec { let field: String; let label: String; let unit: String; let digits: Int }
+/// `signed` marks a difference from a baseline: its values go below zero, are shown with their sign, and its
+/// chart keeps zero in view.
+struct Spec { let field: String; let label: String; let unit: String; let digits: Int; var signed = false }
 private struct Group { let key: String; let title: String; let specs: [Spec] }
 
 private let groups: [Group] = [
@@ -30,7 +32,9 @@ private let groups: [Group] = [
         Spec(field: "body_fat_pct_avg_30d", label: "Body fat", unit: "%", digits: 1),
         Spec(field: "body_water_pct_avg_30d", label: "Body water", unit: "%", digits: 1),
         Spec(field: "muscle_mass_kg_avg_30d", label: "Muscle mass", unit: "kg", digits: 1),
-        Spec(field: "bone_mass_kg_avg_30d", label: "Bone mass", unit: "kg", digits: 1)]),
+        Spec(field: "bone_mass_kg_avg_30d", label: "Bone mass", unit: "kg", digits: 1),
+        // The night's skin temperature against the wearer's own baseline (Oura, Garmin, WHOOP).
+        Spec(field: "skin_temp_deviation_avg_30d", label: "Skin Temp. vs Baseline", unit: "\u{00B0}C", digits: 2, signed: true)]),
     Group(key: "cardiovascular", title: "Heart", specs: [
         Spec(field: "resting_heart_rate_avg_30d", label: "Resting heart rate", unit: "bpm", digits: 0),
         Spec(field: "heart_rate_max_avg_30d", label: "Avg daily max heart rate", unit: "bpm", digits: 1),
@@ -50,6 +54,9 @@ private let groups: [Group] = [
         Spec(field: "walking_double_support_pct_avg_30d", label: "Double support", unit: "%", digits: 1),
         Spec(field: "walking_hr_avg_30d", label: "Walking heart rate", unit: "bpm", digits: 0)]),
 ]
+
+/// One tab's tiles in the order shown (nothing for a key that is not a tab).
+func tileSpecs(tab key: String) -> [Spec] { groups.first { $0.key == key }?.specs ?? [] }
 
 /// Tiles shown only when there is a figure for them (the rest always show, empty or not).
 private let hiddenWhenEmpty: Set<String> = ["hrv_sdnn_avg_30d", "total_energy_per_day_30d", "sleep_efficiency_pct_avg_30d"]
@@ -269,14 +276,14 @@ private struct PromopTile: View {
             if let v = metric?.value {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(v.text(digits: spec.digits))
+                        Text(v.text(digits: spec.digits, signed: spec.signed))
                             .font(.system(.title2, design: .rounded).weight(.semibold))
                             .minimumScaleFactor(0.6).lineLimit(1)
                         Text(spec.unit.isEmpty ? " " : spec.unit).font(.caption2).foregroundColor(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                     if let day = metric?.latest, case .number = v {
-                        LatestValue(day: day, digits: spec.digits, unit: spec.unit)
+                        LatestValue(day: day, digits: spec.digits, unit: spec.unit, signed: spec.signed)
                     }
                 }
             } else {
@@ -289,7 +296,7 @@ private struct PromopTile: View {
                 ForEach(split) { s in
                     HStack(spacing: 6) {
                         Circle().fill(SourceColor.of(s.source)).frame(width: 8, height: 8)
-                        Text("\(s.label) \(s.value?.text(digits: spec.digits) ?? "\u{2014}")")
+                        Text("\(s.label) \(s.value?.text(digits: spec.digits, signed: spec.signed) ?? "\u{2014}")")
                             .font(.caption2).foregroundColor(SourceColor.of(s.source)).lineLimit(1)
                     }
                 }
@@ -330,9 +337,11 @@ private struct LatestValue: View {
     let digits: Int
     let unit: String
     var large = false
+    var signed = false
+    private var shown: String { MetricValue.shown(day.value, digits: digits, signed: signed) }
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text(MetricValue.number(day.value).text(digits: digits))
+            Text(shown)
                 .font(large ? .system(.title, design: .rounded).weight(.semibold)
                             : .system(.title3, design: .rounded).weight(.semibold))
                 .foregroundColor(Color(red: 0.13, green: 0.55, blue: 0.24))   // green: apart from the averages
@@ -340,7 +349,7 @@ private struct LatestValue: View {
             Text(latestDayLabel(day)).font(.caption2).foregroundColor(.secondary).lineLimit(1)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(latestDayLabel(day)): \(MetricValue.number(day.value).text(digits: digits)) \(unit)")
+        .accessibilityLabel("\(latestDayLabel(day)): \(shown) \(unit)")
     }
 }
 
@@ -443,12 +452,12 @@ private struct MetricDetail: View {
                     if let v = metric?.value {
                         HStack(alignment: .top) {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text(v.text(digits: spec.digits)).font(.system(.largeTitle, design: .rounded).weight(.bold))
+                                Text(v.text(digits: spec.digits, signed: spec.signed)).font(.system(.largeTitle, design: .rounded).weight(.bold))
                                 Text(spec.unit).foregroundColor(.secondary)
                             }
                             Spacer(minLength: 8)
                             if let day = metric?.latest, case .number = v {
-                                LatestValue(day: day, digits: spec.digits, unit: spec.unit, large: true)
+                                LatestValue(day: day, digits: spec.digits, unit: spec.unit, large: true, signed: spec.signed)
                             }
                         }
                     }
@@ -465,13 +474,16 @@ private struct MetricDetail: View {
                         chart.frame(height: 240)
                         Text("Shaded: the 30-day window the average covers. Faded points fall outside it.")
                             .font(.caption).foregroundColor(.secondary)
+                        if spec.signed {
+                            Text("Solid line at 0: your own baseline.").font(.caption).foregroundColor(.secondary)
+                        }
                     }
                     if let m = metric, m.sources.count > 1 {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("By device").font(.headline)
                             ForEach(m.sources) { s in
                                 HStack { Text(s.label); Spacer()
-                                    Text(s.value?.text(digits: spec.digits) ?? "\u{2014}").foregroundColor(.secondary) }
+                                    Text(s.value?.text(digits: spec.digits, signed: spec.signed) ?? "\u{2014}").foregroundColor(.secondary) }
                                     .font(.subheadline)
                             }
                         }
@@ -491,6 +503,12 @@ private struct MetricDetail: View {
                 RectangleMark(xStart: .value("From", r.lowerBound), xEnd: .value("To", r.upperBound))
                     .foregroundStyle(Color.accentColor.opacity(0.08))
             }
+            if spec.signed {
+                // What the days are read against: above the line is over the baseline, below it under.
+                RuleMark(y: .value("Baseline", 0.0))
+                    .lineStyle(StrokeStyle(lineWidth: 1))
+                    .foregroundStyle(Color.secondary.opacity(0.7))
+            }
             ForEach(points) { p in
                 LineMark(x: .value("Day", p.day), y: .value(spec.label, p.value))
                     .foregroundStyle(by: .value("Series", p.series))
@@ -504,13 +522,16 @@ private struct MetricDetail: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .chartYScale(domain: .automatic(includesZero: false))
+        .chartYScale(domain: .automatic(includesZero: spec.signed))
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 5)) { v in
                 AxisGridLine()
                 AxisTick()
                 AxisValueLabel {
-                    if let d = v.as(Double.self) { Text(String(format: "%.\(spec.digits)f", d)) }
+                    if let d = v.as(Double.self) {
+                        Text(spec.signed ? MetricValue.shown(d, digits: spec.digits, signed: true)
+                                         : String(format: "%.\(spec.digits)f", d))
+                    }
                 }
             }
         }
