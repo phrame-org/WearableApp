@@ -9,7 +9,13 @@ final class SyncModel: ObservableObject {
     @Published var host: String
     @Published var code = ""
     @Published var status = ""
+    /// True when Apple Health background sync is connected to Promop.
     @Published var connected = false
+    /// True when this phone has a Promop token to read the account's Wearables record (with or
+    /// without Apple Health sync—e.g. a Garmin, Oura or WHOOP user on iPhone).
+    @Published var hasRecord = false
+    /// The signed-in Promop account email, if signed in on this phone.
+    @Published var accountEmail: String?
     @Published var busy = false
     /// False until the member has been through onboarding (server, account, wearable). Phones
     /// that were connected before onboarding existed count as done.
@@ -32,7 +38,9 @@ final class SyncModel: ObservableObject {
         engine.$lastSent.assign(to: &$lastSent)
         engine.$authError.compactMap { $0 }.assign(to: &$status)
         connected = engine.connected
-        onboarded = connected || UserDefaults.standard.bool(forKey: Self.onboardedKey)
+        hasRecord = engine.hasToken
+        accountEmail = UserDefaults.standard.string(forKey: Self.accountKey)
+        onboarded = connected || hasRecord || UserDefaults.standard.bool(forKey: Self.onboardedKey)
         if connected { status = "Connected."; startPolling() }
     }
 
@@ -112,6 +120,7 @@ final class SyncModel: ObservableObject {
         do {
             try await AccountAPI.signIn(base: base, email: email, password: password)
             UserDefaults.standard.set(email, forKey: Self.accountKey)
+            accountEmail = email
             return nil
         } catch { return error.localizedDescription }
     }
@@ -123,6 +132,21 @@ final class SyncModel: ObservableObject {
         do {
             let c = try await AccountAPI.makeCode(base: base)
             return await redeemAndStart(base: base, code: c) ? nil : (status.isEmpty ? "Could not connect." : status)
+        } catch { return error.localizedDescription }
+    }
+
+    /// With the account signed in, redeems a token for its record so the Wearables tab can read
+    /// Promop (Garmin, Oura, WHOOP, etc.) without starting Apple Health sync. Safe to call when a
+    /// token is already stored. Returns an error message on failure, or nil on success.
+    @discardableResult
+    func ensureRecordToken() async -> String? {
+        if engine.hasToken { hasRecord = true; return nil }
+        guard let base = AccountAPI.normalized(host), accountEmail != nil else {
+            return "Sign in again to view your Promop record."
+        }
+        do {
+            let c = try await AccountAPI.makeCode(base: base)
+            return await redeemTokenOnly(base: base, code: c) ? nil : (status.isEmpty ? "Could not connect to Promop." : status)
         } catch { return error.localizedDescription }
     }
 
@@ -139,7 +163,6 @@ final class SyncModel: ObservableObject {
         UserDefaults.standard.set(false, forKey: Self.onboardedKey)
         onboarded = false
     }
-    var accountEmail: String? { UserDefaults.standard.string(forKey: Self.accountKey) }
 
     private struct Redeemed: Decodable {
         let access_token: String
@@ -147,9 +170,23 @@ final class SyncModel: ObservableObject {
         let user_id: String
     }
 
-    private func redeemAndStart(base: String, code clean: String) async -> Bool {
+    private func redeemTokenOnly(base: String, code clean: String) async -> Bool {
+        guard let t = await redeem(base: base, code: clean) else { return false }
+        UserDefaults.standard.set(base, forKey: SyncEngine.hostKey)
+        sdk.configure(host: base)
+        sdk.signIn(userId: t.user_id, accessToken: t.access_token,
+                   refreshToken: t.refresh_token, apiKey: nil)
+        guard sdk.isSessionValid else {
+            status = "The Keychain refused the sign-in (the app is not code-signed)."
+            return false
+        }
+        hasRecord = true
+        return true
+    }
+
+    private func redeem(base: String, code clean: String) async -> Redeemed? {
         guard let url = URL(string: base + "/api/v1/invitation-code/redeem") else {
-            status = "That host is not a valid URL."; return false
+            status = "That host is not a valid URL."; return nil
         }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
@@ -157,43 +194,48 @@ final class SyncModel: ObservableObject {
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["code": clean])
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse else { status = "No response."; return false }
+            guard let http = resp as? HTTPURLResponse else { status = "No response."; return nil }
             guard http.statusCode == 200 else {
                 status = http.statusCode == 404
                     ? "That code is not valid or has expired. Set this phone up again from the Sync tab."
                     : "Promop answered \(http.statusCode)."
-                return false
+                return nil
             }
-            let t = try JSONDecoder().decode(Redeemed.self, from: data)
-            UserDefaults.standard.set(base, forKey: SyncEngine.hostKey)
-            sdk.configure(host: base)
-            sdk.signIn(userId: t.user_id, accessToken: t.access_token,
-                       refreshToken: t.refresh_token, apiKey: nil)
-            // The SDK keeps its tokens only in the Keychain. If the app is unsigned (or lacks
-            // a team) the write fails silently, and sync then says "not signed in".
-            guard sdk.isSessionValid else {
-                status = "The Keychain refused the sign-in (the app is not code-signed). Set your Apple team under Signing & Capabilities and run again. The code you just used is spent: make a new one."
-                return false
-            }
-            status = "Signed in. Asking for Health access…"
-            let started: Bool = await withCheckedContinuation { cont in
-                sdk.requestAuthorization(types: WatchTypes.sdkTypes) { [weak self] _ in
-                    self?.sdk.startBackgroundSync(syncDaysBack: 30) { ok in cont.resume(returning: ok) }
-                        ?? cont.resume(returning: false)
-                }
-            }
-            connected = started
-            status = started ? "Connected." : "Could not start background sync. See the SDK log below."
-            if started {
-                engine.didConnect()
-                startPolling()
-                await sendExerciseTime()
-            }
-            return started
+            return try JSONDecoder().decode(Redeemed.self, from: data)
         } catch {
             status = "Could not reach Promop: \(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    private func redeemAndStart(base: String, code clean: String) async -> Bool {
+        guard let t = await redeem(base: base, code: clean) else { return false }
+        UserDefaults.standard.set(base, forKey: SyncEngine.hostKey)
+        sdk.configure(host: base)
+        sdk.signIn(userId: t.user_id, accessToken: t.access_token,
+                   refreshToken: t.refresh_token, apiKey: nil)
+        // The SDK keeps its tokens only in the Keychain. If the app is unsigned (or lacks
+        // a team) the write fails silently, and sync then says "not signed in".
+        guard sdk.isSessionValid else {
+            status = "The Keychain refused the sign-in (the app is not code-signed). Set your Apple team under Signing & Capabilities and run again. The code you just used is spent: make a new one."
             return false
         }
+        hasRecord = true
+        status = "Signed in. Asking for Health access…"
+        let started: Bool = await withCheckedContinuation { cont in
+            sdk.requestAuthorization(types: WatchTypes.sdkTypes) { [weak self] _ in
+                self?.sdk.startBackgroundSync(syncDaysBack: 30) { ok in cont.resume(returning: ok) }
+                    ?? cont.resume(returning: false)
+            }
+        }
+        connected = started
+        status = started ? "Connected." : "Could not start background sync. See the SDK log below."
+        if started {
+            engine.didConnect()
+            startPolling()
+            await sendExerciseTime()
+        }
+        return started
     }
 
     /// Exercise minutes are the one thing the SDK cannot send, so the app sends them itself:
@@ -220,9 +262,11 @@ final class SyncModel: ObservableObject {
         engine.didDisconnect()
         poller?.invalidate(); progress = ""; seenSentCount = nil
         connected = false
+        hasRecord = false
         status = "Disconnected."
         if let base = AccountAPI.normalized(host) { Task { await AccountAPI.signOut(base: base) } }
         UserDefaults.standard.removeObject(forKey: Self.accountKey)
+        accountEmail = nil
         restartOnboarding()
     }
 }

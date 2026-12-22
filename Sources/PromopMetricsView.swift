@@ -90,54 +90,55 @@ struct PromopMetricsView: View {
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             VStack(spacing: 0) {
-            // One tab per section, as on the web and on Android.
-            if summary != nil { SectionTabs(titles: shownGroups.map { ($0.key, $0.title) }, selected: $selectedKey) }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if let error { Text(error).font(.footnote).foregroundColor(.red) }
-                    if summary == nil && loading {
-                        ProgressView("Loading from Promop…").frame(maxWidth: .infinity).padding(.top, 60)
-                    }
-                    if let summary {
-                        header(summary)
-                        let byField = Dictionary(uniqueKeysWithValues: summary.metrics.map { ($0.field, $0) })
-                        if currentKey == "workouts" {
-                            WorkoutsSection(workouts: workouts, error: workoutsError, tips: workoutTips, device: $workoutDevice)
+                // One tab per section, always shown (as on Android), and kept outside .refreshable:
+                // on iOS 26, .refreshable wrapping SectionTabs's horizontal ScrollView blanks out its labels.
+                SectionTabs(titles: shownGroups.map { ($0.key, $0.title) }, selected: $selectedKey)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        if let error { Text(error).font(.footnote).foregroundColor(.red) }
+                        if summary == nil && loading {
+                            ProgressView("Loading from Promop…").frame(maxWidth: .infinity).padding(.top, 60)
                         }
-                        ForEach(shownGroups.filter { $0.key == currentKey && $0.key != "workouts" }, id: \.title) { group in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("\(group.title) (30-day)").font(.headline)
-                                    .accessibilityAddTraits(.isHeader)
-                                if let note = notes[group.key] { NoteCard(note: note) }
-                                LazyVGrid(columns: columns, spacing: 10) {
-                                    ForEach(group.specs.filter { !hiddenWhenEmpty.contains($0.field) || byField[$0.field]?.value != nil }, id: \.field) { spec in
-                                        Button { picked = Picked(spec: spec, metric: byField[spec.field]) } label: {
-                                            PromopTile(spec: spec, metric: byField[spec.field])
-                                        }.buttonStyle(.plain)
+                        if let summary {
+                            header(summary)
+                            let byField = Dictionary(uniqueKeysWithValues: summary.metrics.map { ($0.field, $0) })
+                            if currentKey == "workouts" {
+                                WorkoutsSection(workouts: workouts, error: workoutsError, tips: workoutTips, device: $workoutDevice)
+                            }
+                            ForEach(shownGroups.filter { $0.key == currentKey && $0.key != "workouts" }, id: \.title) { group in
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("\(group.title) (30-day)").font(.headline)
+                                        .accessibilityAddTraits(.isHeader)
+                                    if let note = notes[group.key] { NoteCard(note: note) }
+                                    LazyVGrid(columns: columns, spacing: 10) {
+                                        ForEach(group.specs.filter { !hiddenWhenEmpty.contains($0.field) || byField[$0.field]?.value != nil }, id: \.field) { spec in
+                                            Button { picked = Picked(spec: spec, metric: byField[spec.field]) } label: {
+                                                PromopTile(spec: spec, metric: byField[spec.field])
+                                            }.buttonStyle(.plain)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                    .padding()
                 }
-                .padding()
-            }
+                .refreshable { await runRefresh() }
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Wearables")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .principal) { PhrameTitle() } }
-            .refreshable { await runRefresh() }
             .task { await runRefresh() }
             .onDisappear { tipsTask?.cancel() }
             // Tips from one account never show for another.
             .onChange(of: model.host) { clearTips(); lastSync = nil; refreshNote = nil }
             .onChange(of: model.connected) { clearTips(); lastSync = nil; refreshNote = nil }
+            .onChange(of: model.hasRecord) { clearTips(); lastSync = nil; refreshNote = nil }
             .sheet(item: $picked) { MetricDetail(spec: $0.spec, metric: $0.metric) }
         }
-        .navigationViewStyle(.stack)
     }
 
     /// Gait & Mobility is shown only when the patient has something in it.
@@ -212,6 +213,14 @@ struct PromopMetricsView: View {
 
     private func load() async {
         loading = true; defer { loading = false }
+        // A user who onboarded with Garmin, Oura or WHOOP (no Apple Health) may have an account
+        // session without a record token yet: mint one now, as Android does, before reading the summary.
+        if !model.hasRecord && model.accountEmail != nil {
+            if let err = await model.ensureRecordToken() {
+                self.error = err
+                return
+            }
+        }
         do { summary = try await PromopAPI.summary(host: model.host); error = nil }
         catch { self.error = error.localizedDescription }
         // The notes and the workouts are optional (the server leaves the notes out when off, an older server has no
@@ -633,7 +642,7 @@ private extension WorkoutInsights.Kind {
 }
 
 /// A scrolling row of section names with an underline under the chosen one.
-private struct SectionTabs: View {
+struct SectionTabs: View {
     let titles: [(key: String, title: String)]
     @Binding var selected: String
 
@@ -655,6 +664,8 @@ private struct SectionTabs: View {
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.systemBackground))
         .overlay(Divider(), alignment: .bottom)
     }
