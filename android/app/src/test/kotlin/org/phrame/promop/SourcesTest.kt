@@ -19,7 +19,7 @@ class SourcesTest {
         assertEquals(1, m.sources[1].days.size)
     }
 
-    @Test fun aMetricFromOneDeviceHasNoSplit() {
+    @Test fun aMetricWithNoSourcesListHasNoSplit() {
         assertTrue(Summary.parse(body)!!.metrics.getValue("median_daily_steps_30d").sources.isEmpty())
     }
 

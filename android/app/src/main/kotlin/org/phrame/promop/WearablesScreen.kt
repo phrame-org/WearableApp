@@ -244,7 +244,7 @@ fun sourceColor(key: String): Color = when (key.lowercase()) {
 @Composable
 private fun Tile(spec: Spec, metric: Metric?, modifier: Modifier, onClick: () -> Unit = {}) {
     val shown = metric.display(spec.digits, spec.signed)
-    val split = metric?.sources.orEmpty().filter { s -> s.days.any { it.inWindow } || s.number != null }
+    val split = metric?.tileSources().orEmpty()
     Card(onClick, modifier.heightIn(min = 112.dp), shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(spec.label, style = MaterialTheme.typography.labelSmall, maxLines = 2)
@@ -274,7 +274,17 @@ private fun Tile(spec: Spec, metric: Metric?, modifier: Modifier, onClick: () ->
                 }
                 MultiSparkline(split.map { sourceColor(it.key) to it.days.filter { d -> d.inWindow } }, Modifier.fillMaxWidth().height(36.dp))
             } else {
-                Sparkline(metric?.days.orEmpty().filter { it.inWindow }.map { it.value }, Modifier.fillMaxWidth().height(28.dp))
+                // One device feeds the figure: its name, with no number (the tile's value is that device's),
+                // and the line in its colour. No device named: the plain line, as before.
+                val one = split.singleOrNull()
+                one?.let { s ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).background(sourceColor(s.key), CircleShape))
+                        Text(s.label, style = MaterialTheme.typography.labelSmall, color = sourceColor(s.key), maxLines = 1)
+                    }
+                }
+                Sparkline(metric?.days.orEmpty().filter { it.inWindow }.map { it.value }, Modifier.fillMaxWidth().height(28.dp),
+                    one?.let { sourceColor(it.key) })
             }
         }
     }
@@ -306,10 +316,10 @@ fun MultiSparkline(series: List<Pair<Color, List<Day>>>, modifier: Modifier = Mo
     }
 }
 
-/** The daily values of the 30-day window, small, with no axes. */
+/** The daily values of the 30-day window, small, with no axes; in [device]'s colour when one device feeds the metric. */
 @Composable
-fun Sparkline(values: List<Double>, modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.primary
+fun Sparkline(values: List<Double>, modifier: Modifier = Modifier, device: Color? = null) {
+    val color = device ?: MaterialTheme.colorScheme.primary
     if (values.size < 2) { Spacer(modifier); return }
     Canvas(modifier) {
         val lo = values.min(); val hi = values.max(); val span = (hi - lo).takeIf { it > 0 } ?: 1.0
