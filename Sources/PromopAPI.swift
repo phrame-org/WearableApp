@@ -52,6 +52,8 @@ struct SummaryDay: Decodable, Identifiable {
     }()
 }
 
+/// One device's share of a metric: its own 30-day figure and days. The server sends one entry per device
+/// that holds a row for the metric (an older server: only when two or more do, else an empty list).
 struct SummarySource: Decodable, Identifiable {
     var id: String { source }
     let source: String

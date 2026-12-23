@@ -1,7 +1,9 @@
 package org.phrame.promop
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -13,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -20,7 +23,8 @@ import androidx.compose.ui.unit.dp
 /**
  * A metric in full, as on the iPhone: the 30-day figure on the left and the newest day's number
  * on the right, what the figure is, a chart of the daily values (the 30-day window shaded, days
- * outside it faded), and each device's share when several feed the metric.
+ * outside it faded), each device's share when several feed the metric, and the device's name and
+ * colour when one does.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,11 +59,16 @@ fun MetricDetail(spec: Spec, metric: Metric?, onClose: () -> Unit) {
             }
             var perDevice by remember { mutableStateOf(false) }
             val devices = metric?.sources.orEmpty()
-            val series: List<Pair<Color, List<Day>>> = when {
-                metric == null -> emptyList()
-                perDevice && devices.isNotEmpty() -> devices.map { sourceColor(it.key) to it.days }
-                else -> listOf(MaterialTheme.colorScheme.primary to metric.days)
+            // One device: nothing to switch between, so it is named here and the line takes its colour.
+            val only = metric?.soleSource()
+            only?.let { s ->
+                Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(sourceColor(s.key), CircleShape))
+                    Text("From ${s.label}", style = MaterialTheme.typography.bodySmall, color = sourceColor(s.key))
+                }
             }
+            val series = detailSeries(metric, perDevice, MaterialTheme.colorScheme.primary)
             if (series.all { it.second.isEmpty() }) Text("No daily values yet.")
             else {
                 if (devices.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -82,6 +91,16 @@ fun MetricDetail(spec: Spec, metric: Metric?, onClose: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * The detail chart's lines, each with its colour: one per device when [perDevice] is on, else the metric's own
+ * days, in the device's colour when exactly one device feeds the metric and in [plain] otherwise.
+ */
+fun detailSeries(metric: Metric?, perDevice: Boolean, plain: Color): List<Pair<Color, List<Day>>> = when {
+    metric == null -> emptyList()
+    perDevice && metric.sources.isNotEmpty() -> metric.sources.map { sourceColor(it.key) to it.days }
+    else -> listOf((metric.soleSource()?.let { sourceColor(it.key) } ?: plain) to metric.days)
 }
 
 @Composable

@@ -7,7 +7,10 @@ import org.json.JSONObject
 import java.time.LocalDate
 
 data class Day(val date: LocalDate, val value: Double, val inWindow: Boolean)
-/** One device's share of a metric, sent when two or more devices feed it. */
+/**
+ * One device's share of a metric: its own 30-day figure and days. The server sends one entry per device that
+ * holds a row for the metric (an older server: only when two or more do, else none).
+ */
 data class Source(val key: String, val label: String, val number: Double?, val days: List<Day>)
 data class StandardCode(val system: String?, val code: String?)
 data class Metric(val field: String, val number: Double?, val text: String?, val days: List<Day>,
@@ -64,6 +67,16 @@ data class Summary(val lastSyncAt: String?, val coverage: Double?, val metrics: 
         } catch (_: Exception) { null }
     }
 }
+
+/**
+ * The devices behind a tile's 30-day figure: those with a figure of their own or a day in the window.
+ * None: no device is named (an older server names none for a metric one device feeds). One: the tile names
+ * it. Several: one row and one line each.
+ */
+fun Metric.tileSources(): List<Source> = sources.filter { s -> s.number != null || s.days.any { it.inWindow } }
+
+/** The device every value comes from, when the server names exactly one. */
+fun Metric.soleSource(): Source? = sources.singleOrNull()
 
 /**
  * One tile. [signed] marks a difference from a baseline: its values go below zero, are shown with their

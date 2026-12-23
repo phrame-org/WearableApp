@@ -290,7 +290,7 @@ private struct PromopTile: View {
                 Text("\u{2014}").font(.system(.title2, design: .rounded)).foregroundColor(.secondary)
                 Text("No data").font(.caption2).foregroundColor(.secondary)
             }
-            let split = (metric?.sources ?? []).filter { $0.value != nil || $0.days.contains { $0.inWindow } }
+            let split = metric?.tileSources ?? []
             if split.count > 1 {
                 // One number and one line per device, each in its own colour.
                 ForEach(split) { s in
@@ -301,6 +301,14 @@ private struct PromopTile: View {
                     }
                 }
                 MultiSparkline(series: split).frame(height: 36)
+            } else if let one = split.first {
+                // One device feeds the figure: its name, with no number (the tile's value is that device's),
+                // and the line in its colour.
+                HStack(spacing: 6) {
+                    Circle().fill(SourceColor.of(one.source)).frame(width: 8, height: 8)
+                    Text(one.label).font(.caption2).foregroundColor(SourceColor.of(one.source)).lineLimit(1)
+                }
+                Sparkline(days: metric?.days ?? [], color: SourceColor.of(one.source)).frame(height: 28)
             } else {
                 Sparkline(days: metric?.days ?? []).frame(height: 28)
             }
@@ -315,6 +323,14 @@ private struct PromopTile: View {
 }
 
 extension SummaryMetric {
+    /// The devices behind the tile's 30-day figure: those with a figure of their own or a day in the window.
+    /// None: no device is named (an older server names none for a metric one device feeds). One: the tile
+    /// names it. Several: one row and one line each.
+    var tileSources: [SummarySource] { sources.filter { $0.value != nil || $0.days.contains { $0.inWindow } } }
+
+    /// The device every value comes from, when the server names exactly one.
+    var soleSource: SummarySource? { sources.count == 1 ? sources.first : nil }
+
     /// The newest day the 30-day figure covers: yesterday's steps, last night's sleep, today's weight.
     var latest: SummaryDay? {
         let dated = days.filter { $0.day != nil }.sorted { $0.date < $1.date }
@@ -392,13 +408,15 @@ private struct MultiSparkline: View {
 /// The daily values of the 30-day window, small, with no axes.
 private struct Sparkline: View {
     let days: [SummaryDay]
+    /// The one device's colour when a single device feeds the metric.
+    var color = Color.accentColor
     var body: some View {
         let shown = days.filter { $0.inWindow }.compactMap { d in d.day.map { ($0, d.value) } }
         if shown.count >= 2 {
             Chart(shown, id: \.0) { LineMark(x: .value("Day", $0.0), y: .value("Value", $0.1)) }
                 .chartXAxis(.hidden).chartYAxis(.hidden)
                 .chartYScale(domain: .automatic(includesZero: false))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(color)
         } else {
             Color.clear
         }
@@ -406,7 +424,8 @@ private struct Sparkline: View {
 }
 
 /// One aggregate in full: its chart over the recent days with the 30-day window marked, the
-/// average as a dashed line, and each device's own series where two or more feed the metric.
+/// average as a dashed line, each device's own series where two or more feed the metric, and the
+/// device's name and colour where one does.
 private struct MetricDetail: View {
     let spec: Spec
     let metric: SummaryMetric?
@@ -463,6 +482,14 @@ private struct MetricDetail: View {
                     }
                     if let agg = metric?.aggregate { Text(agg).font(.footnote).foregroundColor(.secondary) }
                     if let sc = metric?.standardCode { codeRow(sc) }
+                    if let one = metric?.soleSource {
+                        // One device: nothing to switch between, so it is named here and the line takes its colour.
+                        HStack(spacing: 6) {
+                            Circle().fill(SourceColor.of(one.source)).frame(width: 8, height: 8)
+                            Text("From \(one.label)").font(.footnote).foregroundColor(SourceColor.of(one.source))
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
                     if points.isEmpty {
                         Text("No daily values yet.").foregroundColor(.secondary)
                     } else {
@@ -497,7 +524,16 @@ private struct MetricDetail: View {
         }
     }
 
-    private var chart: some View {
+    /// The chart, its one line in the device's colour when a single device feeds the metric.
+    @ViewBuilder private var chart: some View {
+        if let one = metric?.soleSource {
+            plot.chartForegroundStyleScale([spec.label: SourceColor.of(one.source)])
+        } else {
+            plot
+        }
+    }
+
+    private var plot: some View {
         Chart {
             if let r = windowRange {
                 RectangleMark(xStart: .value("From", r.lowerBound), xEnd: .value("To", r.upperBound))
