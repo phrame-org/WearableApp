@@ -677,33 +677,55 @@ private extension WorkoutInsights.Kind {
     }
 }
 
-/// A scrolling row of section names with an underline under the chosen one.
+/// A row of section names with an underline under the chosen one. Fits all tabs across the screen
+/// when they fit (e.g. Activity, Workouts, Sleep, Body, Heart, Gait), and scrolls horizontally when
+/// Dynamic Type makes them wider than the screen.
 struct SectionTabs: View {
     let titles: [(key: String, title: String)]
     @Binding var selected: String
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: 0) {
-                ForEach(titles, id: \.key) { item in
-                    let on = item.key == selected
-                    Button { selected = item.key } label: {
-                        VStack(spacing: 6) {
-                            Text(item.title).font(.subheadline.weight(on ? .semibold : .regular))
-                                .foregroundColor(on ? .accentColor : .secondary).lineLimit(1)
-                            Rectangle().fill(on ? Color.accentColor : Color.clear).frame(height: 2)
-                        }
-                        .padding(.horizontal, 14).padding(.top, 10)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                ForEach(Array(titles.enumerated()), id: \.element.key) { index, item in
+                    if index > 0 { Spacer(minLength: 0) }
+                    tabButton(item, horizontalPadding: 8)
                 }
+            }
+            .padding(.horizontal, 6)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    ForEach(titles, id: \.key) { item in
+                        tabButton(item, horizontalPadding: 10)
+                    }
+                }
+                .padding(.horizontal, 4)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.systemBackground))
         .overlay(Divider(), alignment: .bottom)
+    }
+
+    private func tabButton(_ item: (key: String, title: String), horizontalPadding: CGFloat) -> some View {
+        let on = item.key == selected
+        return Button { selected = item.key } label: {
+            VStack(spacing: 6) {
+                Text(item.title)
+                    .font(.footnote.weight(on ? .semibold : .regular))
+                    .foregroundColor(on ? .accentColor : .secondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Rectangle().fill(on ? Color.accentColor : Color.clear).frame(height: 2)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.top, 10)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 }
 
