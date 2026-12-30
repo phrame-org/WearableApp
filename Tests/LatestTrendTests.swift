@@ -1,0 +1,32 @@
+import XCTest
+@testable import PromopSync
+
+final class LatestTrendTests: XCTestCase {
+    private func metric(_ field: String, _ values: [Double]) throws -> SummaryMetric {
+        let days = values.enumerated().map {
+            #"{"date":"2026-12-\(10 + $0.offset)","value":\($0.element),"in_window":true,"counted":true,"status":"ok"}"#
+        }.joined(separator: ",")
+        let json = #"{"field":"\#(field)","label":"l","statistic":"s","aggregate":"a","value":1,"days":[\#(days)],"sources":[]}"#
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(SummaryMetric.self, from: Data(json.utf8))
+    }
+
+    func testAJumpInStepsIsGoodAndADropInDeepSleepIsBad() throws {
+        XCTAssertEqual(try metric("median_daily_steps_30d", [100, 100, 100, 150]).trend(today: "2026-12-14"), .good)
+        XCTAssertEqual(try metric("deep_sleep_hours_avg_30d", [2, 2, 2, 1.5]).trend(today: "2026-12-14"), .bad)
+        XCTAssertEqual(try metric("resting_heart_rate_avg_30d", [60, 60, 60, 70]).trend(today: "2026-12-14"), .bad)
+    }
+
+    func testSmallChangesAndUndirectedMetricsAreNeutral() throws {
+        XCTAssertEqual(try metric("median_daily_steps_30d", [100, 100, 100, 110]).trend(today: "2026-12-14"), .neutral)
+        XCTAssertEqual(try metric("body_mass_avg_30d", [70, 70, 70, 90]).trend(today: "2026-12-14"), .neutral)
+        XCTAssertEqual(try metric("median_daily_steps_30d", [100, 100, 150]).trend(today: "2026-12-14"), .neutral)
+    }
+
+    func testTodayIsLeftOut() throws {
+        let m = try metric("median_daily_steps_30d", [100, 100, 100, 150, 5])
+        XCTAssertEqual(m.latest(today: "2026-12-14")?.value, 150)
+        XCTAssertEqual(m.trend(today: "2026-12-14"), .good)
+    }
+}
