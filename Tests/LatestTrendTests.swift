@@ -4,7 +4,7 @@ import XCTest
 final class LatestTrendTests: XCTestCase {
     private func metric(_ field: String, _ values: [Double]) throws -> SummaryMetric {
         let days = values.enumerated().map {
-            #"{"date":"2026-12-\(10 + $0.offset)","value":\($0.element),"in_window":true,"counted":true,"status":"ok"}"#
+            #"{"date":"2026-12-\#(10 + $0.offset)","value":\#($0.element),"in_window":true,"counted":true,"status":"ok"}"#
         }.joined(separator: ",")
         let json = #"{"field":"\#(field)","label":"l","statistic":"s","aggregate":"a","value":1,"days":[\#(days)],"sources":[]}"#
         let decoder = JSONDecoder()
