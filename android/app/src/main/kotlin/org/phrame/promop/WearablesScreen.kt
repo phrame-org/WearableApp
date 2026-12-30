@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 
@@ -41,8 +43,17 @@ fun WearablesScreen(vm: AppViewModel) {
                 Text("Wearable Analytics", style = MaterialTheme.typography.bodySmall)
             }
         }, actions = {
-            TextButton({ vm.refresh() }, enabled = !vm.loading) { Text("Refresh") }
-            IconButton({ vm.settingsOpen = true }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
+            // The signed-in account's email sits at the upper right, over the buttons.
+            Column(horizontalAlignment = Alignment.End) {
+                vm.accountEmail?.let {
+                    Text(it, Modifier.widthIn(max = 200.dp).padding(end = 12.dp), style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ vm.refresh() }, Modifier.height(40.dp), enabled = !vm.loading) { Text("Refresh") }
+                    IconButton({ vm.settingsOpen = true }, Modifier.size(40.dp)) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
+                }
+            }
         })
     }) { pad ->
         // One tab per section, as on the web; Gait & Mobility only when the patient has something in it.
@@ -65,18 +76,15 @@ fun WearablesScreen(vm: AppViewModel) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 item {
-                    vm.accountEmail?.let { Text("Signed in as $it", style = MaterialTheme.typography.bodySmall) }
                     if (vm.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                     if (vm.loadError.isNotEmpty()) Text(vm.loadError, color = MaterialTheme.colorScheme.error)
                     if (vm.refreshNote.isNotEmpty()) Text(vm.refreshNote, style = MaterialTheme.typography.bodySmall)
                     vm.summary?.let { s ->
-                        // When data last arrived (a real time), then the day the figures run to.
-                        lastSync(s, vm.services.values)?.let { Text("Last sync ${it.shownAsSyncTime()}", style = MaterialTheme.typography.bodySmall) }
+                        // The day the figures run to. When data last arrived, and the coverage, are at the foot of the tab.
                         s.dataThrough?.let {
                             Text("Data through ${it.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM))}",
                                 style = MaterialTheme.typography.bodySmall)
                         }
-                        s.coverage?.let { Text("Coverage ${(it * 100).toInt()}% of the last 30 days", style = MaterialTheme.typography.bodySmall) }
                         if (s.metrics.values.none { it.number != null || it.text != null }) {
                             Text("No data yet. Connect a wearable on Promop's Wearables tab; values appear here after its first sync.",
                                 Modifier.padding(top = 8.dp))
@@ -85,19 +93,33 @@ fun WearablesScreen(vm: AppViewModel) {
                 }
                 if (sections[tab].key == WORKOUTS_KEY) {
                     if (vm.summary != null) workoutItems(vm.workouts, vm.workoutsError, vm.workoutTips)
-                    return@LazyColumn
+                } else {
+                    item {
+                        val summary = vm.summary ?: return@item
+                        val section = sections[tab]
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("${section.title} (30-day)", style = MaterialTheme.typography.titleMedium)
+                            section.key?.let { vm.notes[it] }?.let { NoteCard(it) }
+                            // A plain grid inside a list: two columns, built row by row.
+                            section.shownSpecs(summary.metrics).chunked(2).forEach { row ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    row.forEach { spec -> Tile(spec, summary.metrics[spec.field], Modifier.weight(1f)) { picked = spec } }
+                                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
                 }
-                item {
-                    val summary = vm.summary ?: return@item
-                    val section = sections[tab]
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("${section.title} (30-day)", style = MaterialTheme.typography.titleMedium)
-                        section.key?.let { vm.notes[it] }?.let { NoteCard(it) }
-                        // A plain grid inside a list: two columns, built row by row.
-                        section.shownSpecs(summary.metrics).chunked(2).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                row.forEach { spec -> Tile(spec, summary.metrics[spec.field], Modifier.weight(1f)) { picked = spec } }
-                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                // When data last arrived (a real time) and the coverage, in small print at the bottom of every tab.
+                vm.summary?.let { s ->
+                    item {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            listOfNotNull(
+                                lastSync(s, vm.services.values)?.let { "Last sync ${it.shownAsSyncTime()}" },
+                                s.coverage?.let { "Coverage ${(it * 100).toInt()}% of the last 30 days" },
+                            ).forEach {
+                                Text(it, style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                             }
                         }
                     }

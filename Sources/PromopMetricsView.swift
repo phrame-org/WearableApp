@@ -121,6 +121,7 @@ struct PromopMetricsView: View {
                                     }
                                 }
                             }
+                            footer(summary)
                         }
                     }
                     .padding()
@@ -131,6 +132,7 @@ struct PromopMetricsView: View {
             .navigationTitle("Wearables")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .principal) { PhrameTitle() } }
+            .accountCorner(model.accountEmail)
             .task { await runRefresh() }
             .onDisappear { tipsTask?.cancel() }
             // Tips from one account never show for another.
@@ -157,18 +159,25 @@ struct PromopMetricsView: View {
     private func header(_ s: Summary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             if let refreshNote { Text(refreshNote).font(.caption).foregroundColor(.secondary) }
-            // When data last arrived (a real time), then the day the figures run to.
-            let last = SyncTime.lastSync(received: s.lastReceivedAt, accounts: lastSync)
-            if let last { Text("Last sync \(SyncTime.shown(last))").font(.subheadline) }
+            // The day the figures run to. When data last arrived, and the coverage, are at the foot of the tab.
             if let day = SyncTime.shownDay(s.lastSyncAt) {
-                Text("Data through \(day)").font(last == nil ? .subheadline : .caption)
-                    .foregroundColor(last == nil ? .primary : .secondary)
+                Text("Data through \(day)").font(.caption).foregroundColor(.secondary)
+            }
+        }
+    }
+
+    /// When data last arrived (a real time) and the coverage, in small print at the bottom of every tab.
+    private func footer(_ s: Summary) -> some View {
+        VStack(spacing: 2) {
+            if let last = SyncTime.lastSync(received: s.lastReceivedAt, accounts: lastSync) {
+                Text("Last sync \(SyncTime.shown(last))")
             }
             if let c = s.coverageRatio {
                 Text("Coverage \((c * 100).formatted(.number.precision(.fractionLength(0))))% of the last 30 days")
-                    .font(.caption).foregroundColor(.secondary)
             }
         }
+        .font(.caption2).foregroundColor(.secondary)
+        .frame(maxWidth: .infinity)
     }
 
     /// One refresh at a time, in a task of its own: a pull while one runs waits for that one, and neither
@@ -263,6 +272,28 @@ struct PromopMetricsView: View {
 
     private static func fetchWorkouts(host: String) async -> Result<[Workout], Error> {
         do { return .success(try await PromopAPI.workouts(host: host)) } catch { return .failure(error) }
+    }
+}
+
+private extension View {
+    /// The signed-in account's email, small, at the upper right. Nothing when no account is signed in.
+    @ViewBuilder func accountCorner(_ email: String?) -> some View {
+        if let email {
+            let label = Text(email).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+            // iOS 26 draws a bubble behind a toolbar item, which would make the address look like a button.
+            // The compiler check keeps older Xcode, without that SDK, building.
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                toolbar { ToolbarItem(placement: .topBarTrailing) { label }.sharedBackgroundVisibility(.hidden) }
+            } else {
+                toolbar { ToolbarItem(placement: .topBarTrailing) { label } }
+            }
+            #else
+            toolbar { ToolbarItem(placement: .topBarTrailing) { label } }
+            #endif
+        } else {
+            self
+        }
     }
 }
 
