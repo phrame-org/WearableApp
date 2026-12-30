@@ -121,6 +121,7 @@ struct PromopMetricsView: View {
                                     }
                                 }
                             }
+                            lastSyncFooter(summary)
                         }
                     }
                     .padding()
@@ -157,17 +158,23 @@ struct PromopMetricsView: View {
     private func header(_ s: Summary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             if let refreshNote { Text(refreshNote).font(.caption).foregroundColor(.secondary) }
-            // When data last arrived (a real time), then the day the figures run to.
-            let last = SyncTime.lastSync(received: s.lastReceivedAt, accounts: lastSync)
-            if let last { Text("Last sync \(SyncTime.shown(last))").font(.subheadline) }
+            // The day the figures run to. When data last arrived is at the foot of the tab.
             if let day = SyncTime.shownDay(s.lastSyncAt) {
-                Text("Data through \(day)").font(last == nil ? .subheadline : .caption)
-                    .foregroundColor(last == nil ? .primary : .secondary)
+                Text("Data through \(day)").font(.caption).foregroundColor(.secondary)
             }
             if let c = s.coverageRatio {
                 Text("Coverage \((c * 100).formatted(.number.precision(.fractionLength(0))))% of the last 30 days")
                     .font(.caption).foregroundColor(.secondary)
             }
+        }
+    }
+
+    /// When data last arrived (a real time), in small print at the bottom of every tab.
+    @ViewBuilder private func lastSyncFooter(_ s: Summary) -> some View {
+        if let last = SyncTime.lastSync(received: s.lastReceivedAt, accounts: lastSync) {
+            Text("Last sync \(SyncTime.shown(last))")
+                .font(.caption2).foregroundColor(.secondary)
+                .frame(maxWidth: .infinity)
         }
     }
 
