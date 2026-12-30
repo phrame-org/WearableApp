@@ -314,7 +314,8 @@ private struct PromopTile: View {
                     }
                     Spacer(minLength: 0)
                     if let day = metric?.latest, case .number = v {
-                        LatestValue(day: day, digits: spec.digits, unit: spec.unit, signed: spec.signed)
+                        LatestValue(day: day, digits: spec.digits, unit: spec.unit, signed: spec.signed,
+                                    trend: metric?.trend() ?? .neutral)
                     }
                 }
             } else {
@@ -362,10 +363,78 @@ extension SummaryMetric {
     /// The device every value comes from, when the server names exactly one.
     var soleSource: SummarySource? { sources.count == 1 ? sources.first : nil }
 
-    /// The newest day the 30-day figure covers: yesterday's steps, last night's sleep, today's weight.
-    var latest: SummaryDay? {
+    /// The newest day before today that the 30-day figure covers; today is still filling up, so it is
+    /// only used when there is nothing earlier.
+    var latest: SummaryDay? { latest(today: SummaryDay.today()) }
+
+    func latest(today: String) -> SummaryDay? {
         let dated = days.filter { $0.day != nil }.sorted { $0.date < $1.date }
-        return dated.last { $0.inWindow } ?? dated.last
+        let past = dated.filter { $0.date < today }
+        let pool = past.isEmpty ? dated : past
+        return pool.last { $0.inWindow } ?? pool.last
+    }
+
+    /// How `latest` compares with the average of the window's days before it. Neutral when they differ by
+    /// 10% or less, when neither direction is plainly better, when there are under 3 days to average, or
+    /// when the day is today.
+    func trend(today: String = SummaryDay.today()) -> Trend {
+        guard let higherIsBetter = Trend.higherIsBetter[field], let last = latest(today: today),
+              last.date < today else { return .neutral }
+        let before = days.filter { $0.inWindow && $0.date < last.date }.map(\.value)
+        guard before.count >= 3 else { return .neutral }
+        let average = before.reduce(0, +) / Double(before.count)
+        guard average != 0 else { return .neutral }
+        let change = (last.value - average) / abs(average)
+        guard abs(change) > 0.10 else { return .neutral }
+        return (change > 0) == higherIsBetter ? .good : .bad
+    }
+}
+
+extension SummaryDay {
+    /// The phone's own calendar date, written as the server writes a day.
+    static func today(_ now: Date = Date(), timeZone: TimeZone = .current) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        let c = cal.dateComponents([.year, .month, .day], from: now)
+        return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+    }
+}
+
+enum Trend {
+    case good, bad, neutral
+
+    /// The metrics where one direction is plainly better. The others (weight and body composition, light
+    /// sleep, time in bed, basal energy, daily heart rate, skin temperature) stay neutral.
+    static let higherIsBetter: [String: Bool] = [
+        "median_daily_steps_30d": true, "workout_minutes_per_day_30d": true,
+        "distance_km_per_day_30d": true, "flights_climbed_per_day_30d": true,
+        "active_energy_per_day_30d": true, "total_energy_per_day_30d": true,
+        "sedentary_hours_per_day_30d": false,
+        "sleep_duration_hours_avg_30d": true, "deep_sleep_hours_avg_30d": true,
+        "rem_sleep_hours_avg_30d": true, "sleep_efficiency_pct_avg_30d": true, "awake_hours_avg_30d": false,
+        "resting_heart_rate_avg_30d": false, "systolic_bp_avg_30d": false, "diastolic_bp_avg_30d": false,
+        "hrv_rmssd_avg_30d": true, "hrv_sdnn_avg_30d": true,
+        "oxygen_saturation_min_30d": true, "oxygen_saturation_avg_30d": true,
+        "respiratory_rate_avg_30d": false, "vo2_max_avg_30d": true,
+        "walking_speed_avg_30d": true, "walking_step_length_avg_30d": true,
+        "walking_double_support_pct_avg_30d": false, "walking_hr_avg_30d": false,
+    ]
+
+    var color: Color {
+        switch self {
+        case .good: return Color(red: 0.13, green: 0.55, blue: 0.24)
+        case .bad: return Color(red: 0.78, green: 0.16, blue: 0.16)
+        case .neutral: return Color(red: 0.08, green: 0.40, blue: 0.75)
+        }
+    }
+
+    /// Said aloud, so the colour is not the only signal.
+    var spoken: String {
+        switch self {
+        case .good: return ", better than your average"
+        case .bad: return ", worse than your average"
+        case .neutral: return ""
+        }
     }
 }
 
@@ -385,18 +454,19 @@ private struct LatestValue: View {
     let unit: String
     var large = false
     var signed = false
+    var trend = Trend.neutral
     private var shown: String { MetricValue.shown(day.value, digits: digits, signed: signed) }
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
             Text(shown)
                 .font(large ? .system(.title, design: .rounded).weight(.semibold)
                             : .system(.title3, design: .rounded).weight(.semibold))
-                .foregroundColor(Color(red: 0.13, green: 0.55, blue: 0.24))   // green: apart from the averages
+                .foregroundColor(trend.color)
                 .minimumScaleFactor(0.6).lineLimit(1)
             Text(latestDayLabel(day)).font(.caption2).foregroundColor(.secondary).lineLimit(1)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(latestDayLabel(day)): \(shown) \(unit)")
+        .accessibilityLabel("\(latestDayLabel(day)): \(shown) \(unit)\(trend.spoken)")
     }
 }
 
@@ -584,7 +654,8 @@ private struct MetricDetail: View {
                             }
                             Spacer(minLength: 8)
                             if let day = metric?.latest, case .number = v {
-                                LatestValue(day: day, digits: spec.digits, unit: spec.unit, large: true, signed: spec.signed)
+                                LatestValue(day: day, digits: spec.digits, unit: spec.unit, large: true, signed: spec.signed,
+                                            trend: metric?.trend() ?? .neutral)
                             }
                         }
                     }

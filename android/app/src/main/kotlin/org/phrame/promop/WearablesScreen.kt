@@ -1,5 +1,6 @@
 package org.phrame.promop
 
+import androidx.compose.ui.semantics.contentDescription
 import kotlin.math.roundToInt
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -279,8 +280,7 @@ private fun Tile(spec: Spec, metric: Metric?, modifier: Modifier, onClick: () ->
                 // The newest day the figure covers (yesterday's steps, last night's sleep, today's weight), on the right.
                 latest?.let { d ->
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(formatNumber(d.value, spec.digits, spec.signed), style = MaterialTheme.typography.titleMedium,
-                            color = LATEST_GREEN, maxLines = 1)   // green: apart from the averages
+                        LatestNumber(metric!!, d, spec, MaterialTheme.typography.titleMedium)
                         Text(dayLabel(d.date), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
@@ -355,8 +355,72 @@ fun Sparkline(values: List<Double>, modifier: Modifier = Modifier, device: Color
     }
 }
 
-/** The newest day the 30-day figure covers, else the newest day there is. */
-fun Metric.latestDay(): Day? = days.filter { it.inWindow }.maxByOrNull { it.date } ?: days.maxByOrNull { it.date }
+/**
+ * The newest day before today that the 30-day figure covers; today is still filling up, so it is only
+ * used when there is nothing earlier.
+ */
+fun Metric.latestDay(today: java.time.LocalDate = java.time.LocalDate.now()): Day? {
+    val pool = days.filter { it.date < today }.ifEmpty { days }
+    return pool.filter { it.inWindow }.maxByOrNull { it.date } ?: pool.maxByOrNull { it.date }
+}
+
+enum class Trend { GOOD, BAD, NEUTRAL }
+
+/**
+ * The metrics where one direction is plainly better (true: higher). The others (weight and body
+ * composition, light sleep, time in bed, basal energy, daily heart rate, skin temperature) stay neutral.
+ */
+private val HIGHER_IS_BETTER = mapOf(
+    "median_daily_steps_30d" to true, "workout_minutes_per_day_30d" to true,
+    "distance_km_per_day_30d" to true, "flights_climbed_per_day_30d" to true,
+    "active_energy_per_day_30d" to true, "total_energy_per_day_30d" to true,
+    "sedentary_hours_per_day_30d" to false,
+    "sleep_duration_hours_avg_30d" to true, "deep_sleep_hours_avg_30d" to true,
+    "rem_sleep_hours_avg_30d" to true, "sleep_efficiency_pct_avg_30d" to true, "awake_hours_avg_30d" to false,
+    "resting_heart_rate_avg_30d" to false, "systolic_bp_avg_30d" to false, "diastolic_bp_avg_30d" to false,
+    "hrv_rmssd_avg_30d" to true, "hrv_sdnn_avg_30d" to true,
+    "oxygen_saturation_min_30d" to true, "oxygen_saturation_avg_30d" to true,
+    "respiratory_rate_avg_30d" to false, "vo2_max_avg_30d" to true,
+    "walking_speed_avg_30d" to true, "walking_step_length_avg_30d" to true,
+    "walking_double_support_pct_avg_30d" to false, "walking_hr_avg_30d" to false,
+)
+
+/**
+ * How [latestDay] compares with the average of the window's days before it. Neutral when they differ by
+ * 10% or less, when neither direction is plainly better, when there are under 3 days to average, or when
+ * the day is today.
+ */
+fun Metric.trend(today: java.time.LocalDate = java.time.LocalDate.now()): Trend {
+    val higherIsBetter = HIGHER_IS_BETTER[field] ?: return Trend.NEUTRAL
+    val last = latestDay(today)?.takeIf { it.date < today } ?: return Trend.NEUTRAL
+    val before = days.filter { it.inWindow && it.date < last.date }.map { it.value }
+    if (before.size < 3) return Trend.NEUTRAL
+    val average = before.average()
+    if (average == 0.0) return Trend.NEUTRAL
+    val change = (last.value - average) / kotlin.math.abs(average)
+    if (kotlin.math.abs(change) <= 0.10) return Trend.NEUTRAL
+    return if ((change > 0) == higherIsBetter) Trend.GOOD else Trend.BAD
+}
+
+val Trend.color: Color
+    get() = when (this) {
+        Trend.GOOD -> Color(0xFF2E7D32)
+        Trend.BAD -> Color(0xFFC62828)
+        Trend.NEUTRAL -> Color(0xFF1565C0)
+    }
+
+/** The newest day's number in its colour; a screen reader hears the comparison too. */
+@Composable
+fun LatestNumber(metric: Metric, day: Day, spec: Spec, style: androidx.compose.ui.text.TextStyle) {
+    val trend = metric.trend()
+    val shown = formatNumber(day.value, spec.digits, spec.signed)
+    val spoken = when (trend) {
+        Trend.GOOD -> "$shown, better than your average"
+        Trend.BAD -> "$shown, worse than your average"
+        Trend.NEUTRAL -> shown
+    }
+    Text(shown, Modifier.semantics { contentDescription = spoken }, style = style, color = trend.color, maxLines = 1)
+}
 
 /** "Today", "Yesterday", or the date, for the newest day's number. */
 fun dayLabel(date: java.time.LocalDate, today: java.time.LocalDate = java.time.LocalDate.now()): String = when (date) {
@@ -364,6 +428,3 @@ fun dayLabel(date: java.time.LocalDate, today: java.time.LocalDate = java.time.L
     today.minusDays(1) -> "Yesterday"
     else -> date.format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.getDefault()))
 }
-
-/** The newest day's number, apart from the averages. */
-val LATEST_GREEN = Color(0xFF2E7D32)

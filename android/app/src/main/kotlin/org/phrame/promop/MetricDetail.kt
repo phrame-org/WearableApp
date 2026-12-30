@@ -56,7 +56,7 @@ fun MetricDetail(spec: Spec, metric: Metric?, onClose: () -> Unit) {
                     }
                     latest?.let { d ->
                         Column(horizontalAlignment = Alignment.End) {
-                            Text(formatNumber(d.value, spec.digits, spec.signed), style = MaterialTheme.typography.headlineSmall, color = LATEST_GREEN)
+                            LatestNumber(metric!!, d, spec, MaterialTheme.typography.headlineSmall)
                             Text(dayLabel(d.date), style = MaterialTheme.typography.labelSmall)
                         }
                     }
