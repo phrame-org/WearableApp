@@ -363,22 +363,28 @@ extension SummaryMetric {
     /// The device every value comes from, when the server names exactly one.
     var soleSource: SummarySource? { sources.count == 1 ? sources.first : nil }
 
+    /// The figures of a night, as opposed to a day.
+    private var isSleep: Bool {
+        field.contains("sleep") || field == "awake_hours_avg_30d" || field == "time_in_bed_hours_avg_30d"
+    }
+
     /// The newest day before today that the 30-day figure covers; today is still filling up, so it is
-    /// only used when there is nothing earlier.
+    /// only used when there is nothing earlier. Sleep is dated by the day you wake, so today's is last
+    /// night's and is complete.
     var latest: SummaryDay? { latest(today: SummaryDay.today()) }
 
     func latest(today: String) -> SummaryDay? {
         let dated = days.filter { $0.day != nil }.sorted { $0.date < $1.date }
-        let past = dated.filter { $0.date < today }
+        let past = dated.filter { $0.date < today || (isSleep && $0.date == today) }
         let pool = past.isEmpty ? dated : past
         return pool.last { $0.inWindow } ?? pool.last
     }
 
     /// Which way `latest` went from the average of the window's days before it: flat when they differ by
     /// 10% or less (0.2 for skin temperature, which averages near zero). Nil when there is nothing to
-    /// compare: under 3 days to average, or the day is today.
+    /// compare: under 3 days to average, or the day is today (sleep aside).
     func movement(today: String = SummaryDay.today()) -> Movement? {
-        guard let last = latest(today: today), last.date < today else { return nil }
+        guard let last = latest(today: today), last.date < today || isSleep else { return nil }
         let before = days.filter { $0.inWindow && $0.date < last.date }.map(\.value)
         guard before.count >= 3 else { return nil }
         let average = before.reduce(0, +) / Double(before.count)

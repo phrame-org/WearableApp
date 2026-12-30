@@ -29,6 +29,14 @@ class LatestTrendTest {
         assertEquals(null, m("median_daily_steps_30d", 100.0, 100.0, 150.0).movement(today))
     }
 
+    @Test fun todaysSleepIsLastNightAndIsUsed() {
+        for (field in listOf("deep_sleep_hours_avg_30d", "awake_hours_avg_30d")) {
+            val metric = m(field, 2.0, 2.0, 2.0, 2.0, 1.0)
+            assertEquals(1.0, metric.latestDay(today)!!.value, 0.0)
+        }
+        assertEquals(Trend.BAD, m("deep_sleep_hours_avg_30d", 2.0, 2.0, 2.0, 2.0, 1.0).trend(today))
+    }
+
     @Test fun todayIsLeftOut() {
         val metric = m("median_daily_steps_30d", 100.0, 100.0, 100.0, 150.0, 5.0)
         assertEquals(150.0, metric.latestDay(today)!!.value, 0.0)
