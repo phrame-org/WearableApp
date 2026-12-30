@@ -358,12 +358,17 @@ fun Sparkline(values: List<Double>, modifier: Modifier = Modifier, device: Color
 
 /**
  * The newest day before today that the 30-day figure covers; today is still filling up, so it is only
- * used when there is nothing earlier.
+ * used when there is nothing earlier. Sleep is dated by the day you wake, so today's is last night's and
+ * is complete.
  */
 fun Metric.latestDay(today: java.time.LocalDate = java.time.LocalDate.now()): Day? {
-    val pool = days.filter { it.date < today }.ifEmpty { days }
+    val pool = days.filter { it.date < today || (isSleep && it.date == today) }.ifEmpty { days }
     return pool.filter { it.inWindow }.maxByOrNull { it.date } ?: pool.maxByOrNull { it.date }
 }
+
+/** The figures of a night, as opposed to a day. */
+private val Metric.isSleep: Boolean
+    get() = field.contains("sleep") || field == "awake_hours_avg_30d" || field == "time_in_bed_hours_avg_30d"
 
 enum class Trend { GOOD, BAD, NEUTRAL }
 
@@ -393,10 +398,10 @@ enum class Movement(val arrow: String, val spoken: String) {
 /**
  * Which way [latestDay] went from the average of the window's days before it: flat when they differ by 10%
  * or less (0.2 for skin temperature, which averages near zero). Null when there is nothing to compare:
- * under 3 days to average, or the day is today.
+ * under 3 days to average, or the day is today (sleep aside).
  */
 fun Metric.movement(today: java.time.LocalDate = java.time.LocalDate.now()): Movement? {
-    val last = latestDay(today)?.takeIf { it.date < today } ?: return null
+    val last = latestDay(today)?.takeIf { it.date < today || isSleep } ?: return null
     val before = days.filter { it.inWindow && it.date < last.date }.map { it.value }
     if (before.size < 3) return null
     val average = before.average()

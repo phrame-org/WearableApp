@@ -32,6 +32,13 @@ final class LatestTrendTests: XCTestCase {
         XCTAssertNil(try metric("median_daily_steps_30d", [100, 100, 150]).movement(today: "2026-12-14"))
     }
 
+    func testTodaysSleepIsLastNightAndIsUsed() throws {
+        for field in ["deep_sleep_hours_avg_30d", "awake_hours_avg_30d"] {
+            XCTAssertEqual(try metric(field, [2, 2, 2, 2, 1]).latest(today: "2026-12-14")?.value, 1)
+        }
+        XCTAssertEqual(try metric("deep_sleep_hours_avg_30d", [2, 2, 2, 2, 1]).trend(today: "2026-12-14"), .bad)
+    }
+
     func testTodayIsLeftOut() throws {
         let m = try metric("median_daily_steps_30d", [100, 100, 100, 150, 5])
         XCTAssertEqual(m.latest(today: "2026-12-14")?.value, 150)
