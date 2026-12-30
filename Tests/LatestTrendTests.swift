@@ -39,6 +39,12 @@ final class LatestTrendTests: XCTestCase {
         XCTAssertEqual(try metric("deep_sleep_hours_avg_30d", [2, 2, 2, 2, 1]).trend(today: "2026-12-14"), .bad)
     }
 
+    func testTodaysWeighInIsUsed() throws {
+        let m = try metric("body_mass_avg_30d", [70, 70, 70, 70, 90])
+        XCTAssertEqual(m.latest(today: "2026-12-14")?.value, 90)
+        XCTAssertEqual(m.movement(today: "2026-12-14"), .up)
+    }
+
     func testTodayIsLeftOut() throws {
         let m = try metric("median_daily_steps_30d", [100, 100, 100, 150, 5])
         XCTAssertEqual(m.latest(today: "2026-12-14")?.value, 150)

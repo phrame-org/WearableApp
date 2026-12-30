@@ -368,23 +368,29 @@ extension SummaryMetric {
         field.contains("sleep") || field == "awake_hours_avg_30d" || field == "time_in_bed_hours_avg_30d"
     }
 
+    /// Today's figure is already final: a night's, or a weigh-in's (a reading, not a total that grows).
+    private var wholeToday: Bool {
+        isSleep || ["body_mass_avg_30d", "body_bmi_avg_30d", "body_fat_pct_avg_30d",
+                    "body_water_pct_avg_30d", "muscle_mass_kg_avg_30d", "bone_mass_kg_avg_30d"].contains(field)
+    }
+
     /// The newest day before today that the 30-day figure covers; today is still filling up, so it is
     /// only used when there is nothing earlier. Sleep is dated by the day you wake, so today's is last
-    /// night's and is complete.
+    /// night's and is complete; so is a weigh-in.
     var latest: SummaryDay? { latest(today: SummaryDay.today()) }
 
     func latest(today: String) -> SummaryDay? {
         let dated = days.filter { $0.day != nil }.sorted { $0.date < $1.date }
-        let past = dated.filter { $0.date < today || (isSleep && $0.date == today) }
+        let past = dated.filter { $0.date < today || (wholeToday && $0.date == today) }
         let pool = past.isEmpty ? dated : past
         return pool.last { $0.inWindow } ?? pool.last
     }
 
     /// Which way `latest` went from the average of the window's days before it: flat when they differ by
     /// 10% or less (0.2 for skin temperature, which averages near zero). Nil when there is nothing to
-    /// compare: under 3 days to average, or the day is today (sleep aside).
+    /// compare: under 3 days to average, or the day is today (sleep and weigh-ins aside).
     func movement(today: String = SummaryDay.today()) -> Movement? {
-        guard let last = latest(today: today), last.date < today || isSleep else { return nil }
+        guard let last = latest(today: today), last.date < today || wholeToday else { return nil }
         let before = days.filter { $0.inWindow && $0.date < last.date }.map(\.value)
         guard before.count >= 3 else { return nil }
         let average = before.reduce(0, +) / Double(before.count)
