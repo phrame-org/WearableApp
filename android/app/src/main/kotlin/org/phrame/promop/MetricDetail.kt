@@ -2,6 +2,11 @@ package org.phrame.promop
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
@@ -14,11 +19,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 
 /**
  * A metric in full, as on the iPhone: the 30-day figure on the left and the newest day's number
@@ -103,6 +113,79 @@ fun detailSeries(metric: Metric?, perDevice: Boolean, plain: Color): List<Pair<C
     else -> listOf((metric.soleSource()?.let { sourceColor(it.key) } ?: plain) to metric.days)
 }
 
+private fun dayAt(epochDay: Double) = java.time.LocalDate.ofEpochDay(Math.round(epochDay)).toString()
+
+/** The stretch of the detail chart's calendar on screen, in epoch days: pinched narrower, dragged along, never past the data. */
+data class DayWindow(val start: Double, val end: Double) {
+    val length get() = end - start
+
+    /** Kept inside [full] and at least [SHORTEST] long. Null when that is all of [full]: not zoomed. */
+    fun clamp(full: DayWindow): DayWindow? {
+        val len = maxOf(length, minOf(SHORTEST, full.length))
+        if (len >= full.length) return null
+        val from = start.coerceIn(full.start, full.end - len)
+        return DayWindow(from, from + len)
+    }
+
+    /** Magnified [scale] times, the date [anchor] of the way across staying where it is. */
+    fun zoom(scale: Double, anchor: Double, full: DayWindow): DayWindow? {
+        if (scale <= 0) return clamp(full)
+        val len = (length / scale).coerceIn(minOf(SHORTEST, full.length), full.length)
+        val from = start + (length - len) * anchor
+        return DayWindow(from, from + len).clamp(full)
+    }
+
+    /** Dragged [fraction] of its width to the right, which brings earlier days into view. */
+    fun pan(fraction: Double, full: DayWindow): DayWindow? =
+        DayWindow(start - fraction * length, end - fraction * length).clamp(full)
+
+    companion object {
+        /** The closest a pinch goes, in days. */
+        const val SHORTEST = 7.0
+    }
+}
+
+/**
+ * Two fingers zoom the calendar; once [zoomed], one finger moving sideways drags along it. Anything else is
+ * left alone, so the sheet still scrolls and closes. [onChange] gets the scale, where across the chart (0 to 1)
+ * the fingers are, and how far they moved as a fraction of its width.
+ */
+private fun Modifier.calendarGestures(zoomed: () -> Boolean, onChange: (scale: Float, anchor: Float, pan: Float) -> Unit) =
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var pinched = false
+            var dragging = false
+            while (true) {
+                val event = awaitPointerEvent()
+                val pressed = event.changes.filter { it.pressed }
+                if (pressed.isEmpty()) break
+                val width = size.width.toFloat()
+                if (pressed.size >= 2) {
+                    pinched = true
+                    val centre = event.calculateCentroid(useCurrent = false)
+                    if (centre != Offset.Unspecified)
+                        onChange(event.calculateZoom(), (centre.x / width).coerceIn(0f, 1f), event.calculatePan().x / width)
+                    event.changes.forEach { it.consume() }
+                } else if (pinched) {
+                    // The finger left after a pinch moves nothing.
+                    event.changes.forEach { it.consume() }
+                } else if (zoomed()) {
+                    val change = pressed.first()
+                    if (!dragging) {
+                        if (change.isConsumed) break   // the sheet is already scrolling
+                        val moved = change.position - down.position
+                        if (moved.getDistance() < viewConfiguration.touchSlop) continue
+                        if (abs(moved.y) >= abs(moved.x)) break
+                        dragging = true
+                    }
+                    onChange(1f, 0.5f, change.positionChange().x / width)
+                    change.consume()
+                }
+            }
+        }
+    }
+
 @Composable
 private fun DetailChart(series: List<Pair<Color, List<Day>>>, from: java.time.LocalDate?, to: java.time.LocalDate?,
                         average: Double?, digits: Int, unit: String, modifier: Modifier, signed: Boolean = false) {
@@ -110,7 +193,11 @@ private fun DetailChart(series: List<Pair<Color, List<Day>>>, from: java.time.Lo
     if (all.isEmpty()) { Spacer(modifier); return }
     val (lo, hi) = chartRange(all.map { it.value }, average, includeZero = signed)
     val first = all.minOf { it.date.toEpochDay() }; val last = all.maxOf { it.date.toEpochDay() }
-    val span = (last - first).takeIf { it > 0 } ?: 1L
+    val full = DayWindow(first.toDouble(), (if (last > first) last else first + 1).toDouble())
+    var zoomed by remember { mutableStateOf<DayWindow?>(null) }
+    val visible = zoomed?.clamp(full) ?: full
+    // The gesture handler outlives a recomposition, so it reads the data's extent as it is now.
+    val extent by rememberUpdatedState(full)
     val shade = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
     val rule = MaterialTheme.colorScheme.outline
     val grid = MaterialTheme.colorScheme.outlineVariant
@@ -131,8 +218,14 @@ private fun DetailChart(series: List<Pair<Color, List<Day>>>, from: java.time.Lo
                     (cy - m.size.height / 2f).coerceIn(0f, size.height - m.size.height)))
             }
         }
-        Canvas(Modifier.weight(1f).fillMaxHeight()) {
-            fun x(d: java.time.LocalDate) = size.width * (d.toEpochDay() - first) / span
+        Canvas(Modifier.weight(1f).fillMaxHeight()
+            .semantics { contentDescription = "Daily values from ${dayAt(visible.start)} to ${dayAt(visible.end)}" }
+            .calendarGestures({ zoomed != null }) { scale, anchor, pan ->
+                val now = zoomed?.clamp(extent) ?: extent
+                val scaled = now.zoom(scale.toDouble(), anchor.toDouble(), extent) ?: extent
+                zoomed = scaled.pan(pan.toDouble(), extent)
+            }) {
+            fun x(d: java.time.LocalDate) = (size.width * (d.toEpochDay() - visible.start) / visible.length).toFloat()
             fun y(v: Double) = (size.height * (1 - (v - lo) / (hi - lo))).toFloat()
             ticks.forEach { t -> drawLine(grid, Offset(0f, y(t)), Offset(size.width, y(t)), 1f) }
             if (from != null && to != null) {
@@ -142,17 +235,23 @@ private fun DetailChart(series: List<Pair<Color, List<Day>>>, from: java.time.Lo
             // What a signed metric's days are read against: above the line is over the baseline, below it under.
             if (signed) drawLine(rule, Offset(0f, y(0.0)), Offset(size.width, y(0.0)), 2f)
             average?.let { drawLine(rule, Offset(0f, y(it)), Offset(size.width, y(it)), 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))) }
-            series.forEach { (color, days) ->
+            // Days outside a zoomed stretch are cut off at the plot's edges; the margin leaves the end points whole.
+            clipRect(left = -6f, top = -6f, right = size.width + 6f, bottom = size.height + 6f) { series.forEach { (color, days) ->
                 val sorted = days.sortedBy { it.date }
                 sorted.zipWithNext().forEach { (p, q) ->
                     drawLine(color, Offset(x(p.date), y(p.value)), Offset(x(q.date), y(q.value)), 3f)
                 }
                 sorted.forEach { d -> drawCircle(color.copy(alpha = if (d.inWindow) 1f else 0.35f), 5f, Offset(x(d.date), y(d.value))) }
-            }
+            } }
         }
     }
     Row(Modifier.fillMaxWidth().padding(start = axisWidth), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(java.time.LocalDate.ofEpochDay(first).toString(), style = MaterialTheme.typography.labelSmall)
-        Text(java.time.LocalDate.ofEpochDay(last).toString(), style = MaterialTheme.typography.labelSmall)
+        Text(dayAt(visible.start), style = MaterialTheme.typography.labelSmall)
+        Text(dayAt(visible.end), style = MaterialTheme.typography.labelSmall)
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (zoomed == null) "Pinch the chart to zoom in." else "Drag the chart to see other days.",
+            Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+        if (zoomed != null) TextButton({ zoomed = null }) { Text("Show all") }
     }
 }

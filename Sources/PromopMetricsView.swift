@@ -454,6 +454,39 @@ private struct Sparkline: View {
     }
 }
 
+/// The stretch of the detail chart's calendar on screen: pinched narrower, dragged along, never past the data.
+struct ChartZoom {
+    static let day: TimeInterval = 86_400
+    /// The closest a pinch goes.
+    static let shortest = 7 * day
+
+    /// Keeps `window` inside `full`, at least `shortest` long. Nil when that is all of `full`: not zoomed.
+    static func clamp(_ window: ClosedRange<Date>, to full: ClosedRange<Date>) -> ClosedRange<Date>? {
+        let whole = full.upperBound.timeIntervalSince(full.lowerBound)
+        let length = max(window.upperBound.timeIntervalSince(window.lowerBound), min(shortest, whole))
+        if length >= whole { return nil }
+        let start = min(max(window.lowerBound, full.lowerBound), full.upperBound.addingTimeInterval(-length))
+        return start...start.addingTimeInterval(length)
+    }
+
+    /// `window` magnified `scale` times, the date `anchor` of the way across it staying where it is.
+    static func zoom(_ window: ClosedRange<Date>, by scale: Double, anchor: Double,
+                     in full: ClosedRange<Date>) -> ClosedRange<Date>? {
+        guard scale > 0 else { return clamp(window, to: full) }
+        let length = window.upperBound.timeIntervalSince(window.lowerBound)
+        let whole = full.upperBound.timeIntervalSince(full.lowerBound)
+        let zoomed = min(max(length / scale, min(shortest, whole)), whole)
+        let start = window.lowerBound.addingTimeInterval((length - zoomed) * anchor)
+        return clamp(start...start.addingTimeInterval(zoomed), to: full)
+    }
+
+    /// `window` dragged `fraction` of its width to the right, which brings earlier days into view.
+    static func pan(_ window: ClosedRange<Date>, by fraction: Double, in full: ClosedRange<Date>) -> ClosedRange<Date>? {
+        let shift = -fraction * window.upperBound.timeIntervalSince(window.lowerBound)
+        return clamp(window.lowerBound.addingTimeInterval(shift)...window.upperBound.addingTimeInterval(shift), to: full)
+    }
+}
+
 /// One aggregate in full: its chart over the recent days with the 30-day window marked, the
 /// average as a dashed line, each device's own series where two or more feed the metric, and the
 /// device's name and colour where one does.
@@ -462,6 +495,12 @@ private struct MetricDetail: View {
     let metric: SummaryMetric?
     @Environment(\.dismiss) private var dismiss
     @State private var perDevice = false
+    /// The days a pinch chose; nil shows them all.
+    @State private var zoomed: ClosedRange<Date>?
+    /// The days on screen when the pinch or drag under way began.
+    @State private var gestureStart: ClosedRange<Date>?
+    @GestureState private var pinching = false
+    @GestureState private var dragging = false
 
     private struct Point: Identifiable {
         let id = UUID(); let day: Date; let value: Double; let series: String; let inWindow: Bool
@@ -493,6 +532,44 @@ private struct MetricDetail: View {
         guard let w = metric?.window, let a = SummaryDay.parser.date(from: w.start),
               let b = SummaryDay.parser.date(from: w.end), a <= b else { return nil }
         return a...b
+    }
+
+    /// Every day the chart can show, with a day's room so the end points are whole.
+    private var fullRange: ClosedRange<Date> {
+        var dates = points.map(\.day)
+        if let r = windowRange { dates += [r.lowerBound, r.upperBound] }
+        let first = dates.min() ?? Date(), last = dates.max() ?? Date()
+        return first.addingTimeInterval(-ChartZoom.day)...last.addingTimeInterval(ChartZoom.day)
+    }
+
+    private var visibleRange: ClosedRange<Date> {
+        zoomed.flatMap { ChartZoom.clamp($0, to: fullRange) } ?? fullRange
+    }
+
+    /// Pinch to zoom the calendar, and once zoomed drag to move along it. Laid over the plot alone, so
+    /// positions are fractions of the calendar's width.
+    private func zoomGestures(width: CGFloat) -> some View {
+        let pinch = MagnifyGesture()
+            .updating($pinching) { _, on, _ in on = true }
+            .onChanged { v in
+                let start = gestureStart ?? visibleRange
+                gestureStart = start
+                zoomed = ChartZoom.zoom(start, by: v.magnification, anchor: v.startAnchor.x, in: fullRange)
+            }
+        let drag = DragGesture(minimumDistance: 12)
+            .updating($dragging) { _, on, _ in on = true }
+            .onChanged { v in
+                // A mostly vertical drag is the page scrolling.
+                guard !pinching, width > 0,
+                      gestureStart != nil || abs(v.translation.width) > abs(v.translation.height) else { return }
+                let start = gestureStart ?? visibleRange
+                gestureStart = start
+                zoomed = ChartZoom.pan(start, by: v.translation.width / width, in: fullRange)
+            }
+        return Color.clear
+            .contentShape(Rectangle())
+            .simultaneousGesture(pinch)
+            .simultaneousGesture(drag, including: zoomed == nil ? .subviews : .all)
     }
 
     var body: some View {
@@ -530,6 +607,16 @@ private struct MetricDetail: View {
                             }.pickerStyle(.segmented)
                         }
                         chart.frame(height: 240)
+                            .accessibilityZoomAction { action in
+                                zoomed = ChartZoom.zoom(visibleRange, by: action.direction == .zoomIn ? 2 : 0.5,
+                                                        anchor: 0.5, in: fullRange)
+                            }
+                        HStack {
+                            Text(zoomed == nil ? "Pinch the chart to zoom in." : "Drag the chart to see other days.")
+                                .font(.caption).foregroundColor(.secondary)
+                            Spacer(minLength: 8)
+                            if zoomed != nil { Button("Show all") { zoomed = nil }.font(.caption) }
+                        }
                         Text("Shaded: the 30-day window the average covers. Faded points fall outside it.")
                             .font(.caption).foregroundColor(.secondary)
                         if spec.signed {
@@ -589,6 +676,20 @@ private struct MetricDetail: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .chartXScale(domain: visibleRange)
+        .chartPlotStyle { $0.clipped() }
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                if let anchor = proxy.plotFrame {
+                    let area = geo[anchor]
+                    zoomGestures(width: area.width)
+                        .frame(width: area.width, height: area.height)
+                        .offset(x: area.minX, y: area.minY)
+                }
+            }
+        }
+        .onChange(of: pinching) { _, on in if !on { gestureStart = nil } }
+        .onChange(of: dragging) { _, on in if !on { gestureStart = nil } }
         .chartYScale(domain: .automatic(includesZero: spec.signed))
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 5)) { v in
