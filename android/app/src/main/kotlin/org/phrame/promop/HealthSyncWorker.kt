@@ -5,8 +5,8 @@ import androidx.work.*
 import java.util.concurrent.TimeUnit
 
 /**
- * Sends the last few days of Health Connect data to Promop on its own, about every 6 hours while
- * the phone has a network. A few days, not 30: records can arrive late from a watch, and Promop
+ * Sends the last few days of Health Connect data to Promop on its own, about every hour while
+ * the phone has a network (and each time the app is opened). A few days, not 30: records can arrive late from a watch, and Promop
  * keeps one row per record id, so overlap is harmless.
  */
 class HealthSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -37,10 +37,10 @@ class HealthSyncWorker(context: Context, params: WorkerParameters) : CoroutineWo
         const val DAYS = 3L
 
         fun schedule(context: Context) {
-            val request = PeriodicWorkRequestBuilder<HealthSyncWorker>(6, TimeUnit.HOURS)
+            val request = PeriodicWorkRequestBuilder<HealthSyncWorker>(1, TimeUnit.HOURS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
         }
 
         fun cancel(context: Context) { WorkManager.getInstance(context).cancelUniqueWork(NAME) }

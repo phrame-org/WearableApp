@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -385,21 +386,39 @@ private val HIGHER_IS_BETTER = mapOf(
     "walking_double_support_pct_avg_30d" to false, "walking_hr_avg_30d" to false,
 )
 
+enum class Movement(val arrow: String, val spoken: String) {
+    UP("\u2191", "up"), DOWN("\u2193", "down"), FLAT("\u2014", "about the same")
+}
+
 /**
- * How [latestDay] compares with the average of the window's days before it. Neutral when they differ by
- * 10% or less, when neither direction is plainly better, when there are under 3 days to average, or when
- * the day is today.
+ * Which way [latestDay] went from the average of the window's days before it: flat when they differ by 10%
+ * or less (0.2 for skin temperature, which averages near zero). Null when there is nothing to compare:
+ * under 3 days to average, or the day is today.
  */
+fun Metric.movement(today: java.time.LocalDate = java.time.LocalDate.now()): Movement? {
+    val last = latestDay(today)?.takeIf { it.date < today } ?: return null
+    val before = days.filter { it.inWindow && it.date < last.date }.map { it.value }
+    if (before.size < 3) return null
+    val average = before.average()
+    var change = last.value - average
+    var limit = 0.2
+    if (field != "skin_temp_deviation_avg_30d") {
+        if (average == 0.0) return null
+        change /= kotlin.math.abs(average)
+        limit = 0.10
+    }
+    return when {
+        kotlin.math.abs(change) <= limit -> Movement.FLAT
+        change > 0 -> Movement.UP
+        else -> Movement.DOWN
+    }
+}
+
+/** Whether that movement is good news. Neutral when flat, or when neither direction is plainly better. */
 fun Metric.trend(today: java.time.LocalDate = java.time.LocalDate.now()): Trend {
     val higherIsBetter = HIGHER_IS_BETTER[field] ?: return Trend.NEUTRAL
-    val last = latestDay(today)?.takeIf { it.date < today } ?: return Trend.NEUTRAL
-    val before = days.filter { it.inWindow && it.date < last.date }.map { it.value }
-    if (before.size < 3) return Trend.NEUTRAL
-    val average = before.average()
-    if (average == 0.0) return Trend.NEUTRAL
-    val change = (last.value - average) / kotlin.math.abs(average)
-    if (kotlin.math.abs(change) <= 0.10) return Trend.NEUTRAL
-    return if ((change > 0) == higherIsBetter) Trend.GOOD else Trend.BAD
+    val moved = movement(today)?.takeIf { it != Movement.FLAT } ?: return Trend.NEUTRAL
+    return if ((moved == Movement.UP) == higherIsBetter) Trend.GOOD else Trend.BAD
 }
 
 val Trend.color: Color
@@ -409,17 +428,23 @@ val Trend.color: Color
         Trend.NEUTRAL -> Color(0xFF1565C0)
     }
 
-/** The newest day's number in its colour; a screen reader hears the comparison too. */
+/** The newest day's arrow and number in their colour; a screen reader hears the comparison too. */
 @Composable
 fun LatestNumber(metric: Metric, day: Day, spec: Spec, style: androidx.compose.ui.text.TextStyle) {
     val trend = metric.trend()
+    val movement = metric.movement()
     val shown = formatNumber(day.value, spec.digits, spec.signed)
-    val spoken = when (trend) {
-        Trend.GOOD -> "$shown, better than your average"
-        Trend.BAD -> "$shown, worse than your average"
-        Trend.NEUTRAL -> shown
+    val verdict = when (trend) {
+        Trend.GOOD -> "better than your average"
+        Trend.BAD -> "worse than your average"
+        Trend.NEUTRAL -> null
     }
-    Text(shown, Modifier.semantics { contentDescription = spoken }, style = style, color = trend.color, maxLines = 1)
+    val spoken = listOfNotNull(shown, movement?.spoken, verdict).joinToString(", ")
+    Row(Modifier.clearAndSetSemantics { contentDescription = spoken },
+        horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        movement?.let { Text(it.arrow, style = style, fontSize = style.fontSize * 0.85f, color = trend.color) }
+        Text(shown, style = style, color = trend.color, maxLines = 1)
+    }
 }
 
 /** "Today", "Yesterday", or the date, for the newest day's number. */

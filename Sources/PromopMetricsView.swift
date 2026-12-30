@@ -315,7 +315,7 @@ private struct PromopTile: View {
                     Spacer(minLength: 0)
                     if let day = metric?.latest, case .number = v {
                         LatestValue(day: day, digits: spec.digits, unit: spec.unit, signed: spec.signed,
-                                    trend: metric?.trend() ?? .neutral)
+                                    trend: metric?.trend() ?? .neutral, movement: metric?.movement())
                     }
                 }
             } else {
@@ -374,19 +374,50 @@ extension SummaryMetric {
         return pool.last { $0.inWindow } ?? pool.last
     }
 
-    /// How `latest` compares with the average of the window's days before it. Neutral when they differ by
-    /// 10% or less, when neither direction is plainly better, when there are under 3 days to average, or
-    /// when the day is today.
-    func trend(today: String = SummaryDay.today()) -> Trend {
-        guard let higherIsBetter = Trend.higherIsBetter[field], let last = latest(today: today),
-              last.date < today else { return .neutral }
+    /// Which way `latest` went from the average of the window's days before it: flat when they differ by
+    /// 10% or less (0.2 for skin temperature, which averages near zero). Nil when there is nothing to
+    /// compare: under 3 days to average, or the day is today.
+    func movement(today: String = SummaryDay.today()) -> Movement? {
+        guard let last = latest(today: today), last.date < today else { return nil }
         let before = days.filter { $0.inWindow && $0.date < last.date }.map(\.value)
-        guard before.count >= 3 else { return .neutral }
+        guard before.count >= 3 else { return nil }
         let average = before.reduce(0, +) / Double(before.count)
-        guard average != 0 else { return .neutral }
-        let change = (last.value - average) / abs(average)
-        guard abs(change) > 0.10 else { return .neutral }
-        return (change > 0) == higherIsBetter ? .good : .bad
+        var change = last.value - average
+        var limit = 0.2
+        if field != "skin_temp_deviation_avg_30d" {
+            guard average != 0 else { return nil }
+            change /= abs(average)
+            limit = 0.10
+        }
+        if abs(change) <= limit { return .flat }
+        return change > 0 ? .up : .down
+    }
+
+    /// Whether that movement is good news. Neutral when flat, or when neither direction is plainly better.
+    func trend(today: String = SummaryDay.today()) -> Trend {
+        guard let higherIsBetter = Trend.higherIsBetter[field], let moved = movement(today: today),
+              moved != .flat else { return .neutral }
+        return (moved == .up) == higherIsBetter ? .good : .bad
+    }
+}
+
+enum Movement {
+    case up, down, flat
+
+    var symbol: String {
+        switch self {
+        case .up: return "arrow.up"
+        case .down: return "arrow.down"
+        case .flat: return "minus"
+        }
+    }
+
+    var spoken: String {
+        switch self {
+        case .up: return ", up"
+        case .down: return ", down"
+        case .flat: return ", about the same"
+        }
     }
 }
 
@@ -455,18 +486,25 @@ private struct LatestValue: View {
     var large = false
     var signed = false
     var trend = Trend.neutral
+    var movement: Movement?
     private var shown: String { MetricValue.shown(day.value, digits: digits, signed: signed) }
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text(shown)
-                .font(large ? .system(.title, design: .rounded).weight(.semibold)
-                            : .system(.title3, design: .rounded).weight(.semibold))
-                .foregroundColor(trend.color)
-                .minimumScaleFactor(0.6).lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                if let movement {
+                    Image(systemName: movement.symbol)
+                        .font(large ? .system(.title3).weight(.semibold) : .system(.subheadline).weight(.semibold))
+                }
+                Text(shown)
+                    .font(large ? .system(.title, design: .rounded).weight(.semibold)
+                                : .system(.title3, design: .rounded).weight(.semibold))
+                    .minimumScaleFactor(0.6).lineLimit(1)
+            }
+            .foregroundColor(trend.color)
             Text(latestDayLabel(day)).font(.caption2).foregroundColor(.secondary).lineLimit(1)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(latestDayLabel(day)): \(shown) \(unit)\(trend.spoken)")
+        .accessibilityLabel("\(latestDayLabel(day)): \(shown) \(unit)\(movement?.spoken ?? "")\(trend.spoken)")
     }
 }
 
@@ -655,7 +693,7 @@ private struct MetricDetail: View {
                             Spacer(minLength: 8)
                             if let day = metric?.latest, case .number = v {
                                 LatestValue(day: day, digits: spec.digits, unit: spec.unit, large: true, signed: spec.signed,
-                                            trend: metric?.trend() ?? .neutral)
+                                            trend: metric?.trend() ?? .neutral, movement: metric?.movement())
                             }
                         }
                     }

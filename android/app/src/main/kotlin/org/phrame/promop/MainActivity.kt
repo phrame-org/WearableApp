@@ -11,6 +11,11 @@ import androidx.compose.ui.graphics.Color
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
 
+    override fun onResume() {
+        super.onResume()
+        vm.autoSync()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {

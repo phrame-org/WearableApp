@@ -1,6 +1,7 @@
 package org.phrame.promop
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.async
@@ -8,6 +9,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -21,6 +24,12 @@ enum class Wearable(val label: String, val provider: String?) {
 
 /** How long Promop is given to work the 30-day figures out again after a sync stored something. */
 private const val DERIVE_WAIT_MS = 5_000L
+
+/** Opening the app reads Health Connect again only when the last read is at least this old. */
+private const val HEALTH_REREAD_MS = 5 * 60_000L
+
+/** Whether it is time to read Health Connect again; [lastRead] is 0 when it has not been read. */
+fun healthReadDue(lastRead: Long, now: Long): Boolean = lastRead == 0L || now - lastRead >= HEALTH_REREAD_MS
 
 /** All the app's state in one place: onboarding, the account, and what the Wearables tab shows. */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -246,6 +255,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var refreshJob: Job? = null
 
+    private val healthSend = Mutex()
+    private var lastHealthRead = 0L
+
+    /**
+     * Sends the last few days of Health Connect data while the app is open, so a workout just recorded is
+     * there without a button. True when it was sent. It says nothing when it cannot: the Health Connect
+     * section in Settings does that, and the background worker tries again.
+     */
+    private suspend fun sendRecentHealth(base: String, force: Boolean): Boolean = healthSend.withLock {
+        val now = SystemClock.elapsedRealtime()
+        if (!store.onboarded || store.userId == null || (!force && !healthReadDue(lastHealthRead, now))) return@withLock false
+        try {
+            if (healthConnect.availability != HealthConnect.Availability.READY || !healthConnect.hasAllPermissions()) return@withLock false
+            val data = healthConnect.read(days = HealthSyncWorker.DAYS)
+            api.sync(base, HealthPayload.bodies(data.records, data.sleep, data.workouts))
+            lastHealthRead = now
+            HealthSyncWorker.schedule(getApplication())
+            true
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Each time the app comes to the front. */
+    fun autoSync() {
+        val base = baseUrl ?: return
+        viewModelScope.launch { if (sendRecentHealth(base, force = false)) readAfterSync(base, changed = true) }
+    }
+
     /**
      * The Refresh button, and the first showing: shows what Promop has, then brings the record up to date
      * and shows that. Promop reads Oura only every few hours and WHOOP only when asked, and Garmin sends a
@@ -259,6 +299,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             whileLoading {
                 refreshNote = ""
                 read(base)   // at once: an account that is slow to answer must not hold what is already there
+                if (sendRecentHealth(base, force = true)) readAfterSync(base, changed = true)
                 // The accounts are read with the web session, which lapses; the summary needs only the phone's token.
                 val signedIn = readServices(base)
                 if (!signedIn && store.email != null) refreshNote = "Your connected devices were not read: the sign-in here has expired. Sign out and sign in again."
@@ -274,7 +315,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Another account is another record: a refresh under way for the last one stops, and its notes go. */
-    private fun forgetRefresh() { refreshJob?.cancel(); refreshNote = ""; loadError = "" }
+    private fun forgetRefresh() { refreshJob?.cancel(); refreshNote = ""; loadError = ""; lastHealthRead = 0L }
 
     /** Shows the record after a sync. Promop works the 30-day figures out again on a worker just after it
      *  stores new values, so when it did ([changed]) the record is read once more a little later. */

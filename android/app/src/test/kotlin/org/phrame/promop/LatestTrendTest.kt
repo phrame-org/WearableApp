@@ -21,6 +21,14 @@ class LatestTrendTest {
         assertEquals(Trend.NEUTRAL, m("median_daily_steps_30d", 100.0, 100.0, 150.0).trend(today))
     }
 
+    @Test fun theArrowFollowsTheValueWhetherOrNotItIsGoodNews() {
+        assertEquals(Movement.UP, m("body_mass_avg_30d", 70.0, 70.0, 70.0, 90.0).movement(today))
+        assertEquals(Movement.DOWN, m("resting_heart_rate_avg_30d", 60.0, 60.0, 60.0, 50.0).movement(today))
+        assertEquals(Movement.FLAT, m("median_daily_steps_30d", 100.0, 100.0, 100.0, 110.0).movement(today))
+        assertEquals(Movement.FLAT, m("skin_temp_deviation_avg_30d", 0.0, 0.0, 0.0, 0.1).movement(today))
+        assertEquals(null, m("median_daily_steps_30d", 100.0, 100.0, 150.0).movement(today))
+    }
+
     @Test fun todayIsLeftOut() {
         val metric = m("median_daily_steps_30d", 100.0, 100.0, 100.0, 150.0, 5.0)
         assertEquals(150.0, metric.latestDay(today)!!.value, 0.0)
