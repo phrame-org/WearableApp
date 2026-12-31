@@ -152,6 +152,7 @@ private fun AiConsentCard(vm: AppViewModel) {
                     Text("What is sent to Anthropic", style = MaterialTheme.typography.titleSmall)
                     AiDisclosure.SENT.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                     Text(AiDisclosure.NOT_SENT, style = MaterialTheme.typography.bodySmall)
+                    Text(AiDisclosure.INSTRUCTIONS, style = MaterialTheme.typography.bodySmall)
                     Text(AiDisclosure.WHY, style = MaterialTheme.typography.bodySmall)
                     TextButton({ links.openUri(AiDisclosure.PRIVACY_POLICY) }) { Text("Privacy policy") }
                 }

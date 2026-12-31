@@ -108,5 +108,6 @@ enum AIDisclosure {
         "With the workouts: your resting heart rate, heart rate variability and sleep duration.",
     ]
     static let notSent = "Not sent: your name, email address, account or record number, dates, diagnoses, device names, or the titles of your workouts."
+    static let instructions = "Each request also carries instructions, the same for everyone, saying that many people who use this record are living with cancer or are in treatment. Your own diagnosis is not sent."
     static let why = "The figures are used only to write these summaries and tips. Anthropic processes them on PHRAME's behalf and does not use them to train its models. What it writes can be wrong and is not medical advice. You can turn this off at any time."
 }

@@ -116,7 +116,8 @@ The text is written by Claude, a large language model from Anthropic, run by the
 app never contacts Anthropic). Sent: 30-day figures for activity, sleep, body, heart and walking
 measures, their newest three days and 7-day averages, and workout totals and recent workouts (type,
 how many days ago, time of day, minutes, distance, heart rate, energy). Not sent: name, email
-address, identifiers, dates, diagnoses, device names or workout titles. Each summary and tip is
+address, identifiers, dates, diagnoses, device names or workout titles. The fixed instructions, the
+same for every user, say that many users have cancer or are in treatment. Each summary and tip is
 labelled as AI-written and not medical advice.
 
 BACKGROUND MODES

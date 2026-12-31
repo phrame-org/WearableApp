@@ -36,6 +36,7 @@ private struct AIDisclosureView: View {
                 Section(header: Text("What is sent to Anthropic")) {
                     ForEach(AIDisclosure.sent, id: \.self) { Text($0).font(.subheadline) }
                     Text(AIDisclosure.notSent).font(.subheadline)
+                    Text(AIDisclosure.instructions).font(.subheadline)
                 }
                 Section {
                     Text(AIDisclosure.why).font(.subheadline)

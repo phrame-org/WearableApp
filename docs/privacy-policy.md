@@ -102,7 +102,8 @@ While it is on, PHRAME's server (not the app) sends Anthropic:
 - with the workouts, your resting heart rate, heart rate variability and sleep duration.
 
 It does not send your name, email address, account or record number, dates, diagnoses, device names
-or the titles of your workouts. Anthropic processes the figures on PHRAME's behalf, only to write
+or the titles of your workouts. Each request also carries instructions, the same for everyone, saying
+that many people who use this record are living with cancer or are in treatment. Anthropic processes the figures on PHRAME's behalf, only to write
 this text, and does not use them to train its models. The text is labelled as AI-written; it can be
 wrong and is not medical advice.
 
