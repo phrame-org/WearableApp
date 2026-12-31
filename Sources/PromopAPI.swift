@@ -331,12 +331,31 @@ enum PromopAPI {
         return "workout-insights/?tz=\(tz)"
     }
 
+    /// Whether the member lets Promop send figures to Anthropic for the summaries and tips.
+    static func aiConsent(host: String) async -> AIConsentRead {
+        guard let (data, code) = try? await authorized(host: host, path: "ai-consent/") else { return .failed }
+        return AIConsentRead.from(data, code)
+    }
+
+    /// Saves that choice and returns it as Promop now has it.
+    static func setAIConsent(host: String, granted: Bool) async throws -> AIConsent {
+        let body = try JSONSerialization.data(withJSONObject: ["granted": granted])
+        let (data, code) = try await authorized(host: host, path: "ai-consent/", body: body)
+        guard case .answered(let consent) = AIConsentRead.from(data, code) else { throw PromopAPIError.status(code) }
+        return consent
+    }
+
     /// The record this phone is signed in to, to tell when an answer belongs to another account.
     static var userId: String? { OpenWearablesHealthSDK.shared.getStoredCredentials()["userId"] as? String }
 
-    /// `GET {host}/api/v1/sdk/users/<user>/<path>` with the phone's token, refreshed once on a 401
-    /// and retried once on a 5xx (Cloudflare's 520 in front of Promop is usually a blip).
     private static func authorizedGet(host: String, path: String) async throws -> (Data, Int) {
+        try await authorized(host: host, path: path)
+    }
+
+    /// `GET {host}/api/v1/sdk/users/<user>/<path>` (a `POST` when there is a JSON `body`) with the phone's
+    /// token, refreshed once on a 401 and retried once on a 5xx (Cloudflare's 520 in front of Promop is
+    /// usually a blip).
+    private static func authorized(host: String, path: String, body: Data? = nil) async throws -> (Data, Int) {
         let sdk = OpenWearablesHealthSDK.shared
         let base = host.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let creds = sdk.getStoredCredentials()
@@ -345,20 +364,25 @@ enum PromopAPI {
               let url = URL(string: "\(base)/api/v1/sdk/users/\(userId)/\(path)") else {
             throw PromopAPIError.notSignedIn
         }
-        var (data, code) = try await get(url, token)
+        var (data, code) = try await send(url, token, body)
         if code == 401, let refresh = creds["refreshToken"] as? String {
             token = try await refreshed(base: base, refresh: refresh, sdk: sdk)
-            (data, code) = try await get(url, token)
+            (data, code) = try await send(url, token, body)
         }
         if (500...599).contains(code) {
             try await Task.sleep(nanoseconds: 1_500_000_000)
-            (data, code) = try await get(url, token)
+            (data, code) = try await send(url, token, body)
         }
         return (data, code)
     }
 
-    private static func get(_ url: URL, _ token: String) async throws -> (Data, Int) {
+    private static func send(_ url: URL, _ token: String, _ body: Data?) async throws -> (Data, Int) {
         var req = URLRequest(url: url)
+        if let body {
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = body
+        }
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.timeoutInterval = 60
         let (data, resp) = try await URLSession.shared.data(for: req)

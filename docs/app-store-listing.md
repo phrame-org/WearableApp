@@ -40,7 +40,7 @@ HOW IT WORKS
 
 WHAT YOU SEE
 • A tile for each connected device, with your recent activity, sleep, body and heart measures.
-• A short AI-written summary above each section, with gentle suggestions based on your own trends, where your organisation turns them on. Not medical advice.
+• Optional AI features, off unless you turn them on: a short AI-written summary above each section and tips about your workouts, written by Claude from Anthropic. Not medical advice.
 • Tap any measure for its full chart.
 
 YOUR DATA, YOUR CONTROL
@@ -86,8 +86,8 @@ creating one, as new sign-ups need email verification.
 TO TEST
 1. Launch the app. On the first screen keep the default server and tap "Continue", choose
    "I have an account" and sign in with the demo account.
-2. Choose Apple Health, tap "Allow Health access and connect" and allow the Health permissions. The app reads Health data; it
-   never writes to it.
+2. Choose Apple Health and tap "Continue". The system's Health permission sheet follows; allow the
+   types you wish. The app reads Health data; it never writes to it.
 3. The Sync tab then shows "Connected to Promop". On a simulator or a device with no Health data,
    it will say that no data has been sent yet. Open the Health app and add a few samples (for
    example steps), then return and tap "Sync now".
@@ -105,14 +105,20 @@ Health data is used only to show the patient their trends and to share it with t
 they joined, as they have permitted. It is not used for advertising or marketing, not sold, and
 not used to train AI models. The privacy policy is at [PRIVACY URL].
 
-AI-WRITTEN SUMMARIES
-Each Wearables section can show a short summary and suggestions written by Claude, a large language
-model from Anthropic, run by the PHRAME server (the app never contacts Anthropic). Only numbers
-under their metric labels are sent (for example "median daily steps: 5,796"): no name, email,
-identifier, date or diagnosis. Your email address, the one piece of contact information tied to your
-account, is never sent to Anthropic. Each summary is labelled "AI-written summary" and "Not medical advice;
-check with your care team" in the app. Organisations can switch the feature off, and then no
-summary appears. The demo account shows them.
+AI SUMMARIES AND WORKOUT TIPS (guidelines 2.1 and 5.1.2(i))
+These are opt-in and OFF by default. The app does not ask about them during sign-up.
+To turn them on: Settings tab > AI features > "AI summaries and workout tips" (or the row of that
+name at the top of the Wearables tab). Before anything is sent, a screen names Anthropic (Claude),
+lists the data sent and why, links the privacy policy and asks you to confirm ("Turn on"). Turning
+the switch off removes the text at once. While off, the server sends nothing to Anthropic.
+
+The text is written by Claude, a large language model from Anthropic, run by the PHRAME server (the
+app never contacts Anthropic). Sent: 30-day figures for activity, sleep, body, heart and walking
+measures, their newest three days and 7-day averages, and workout totals and recent workouts (type,
+how many days ago, time of day, minutes, distance, heart rate, energy). Not sent: name, email
+address, identifiers, dates, diagnoses, device names or workout titles. The fixed instructions, the
+same for every user, say that many users have cancer or are in treatment. Each summary and tip is
+labelled as AI-written and not medical advice.
 
 BACKGROUND MODES
 The app uses background fetch and processing, plus HealthKit background delivery, only to upload
@@ -126,14 +132,19 @@ CONTACT
 ## Still to decide or supply
 
 - **Demo account**: create a verified patient account on the production server with a few days of
-  sample data (Apple Health data cannot be pre-loaded for the reviewer's device).
+  sample data (Apple Health data cannot be pre-loaded for the reviewer's device). Leave the AI
+  switch off, so the reviewer sees the opt-in.
+- **AI opt-in needs the server**: the switch appears only once the production server has the
+  `ai-consent` route. Deploy it before submitting, or the reviewer notes above do not apply.
+- **Privacy policy link in the app**: it opens `docs/privacy-policy.md` on GitHub (`main`). Publish
+  the policy, then change the URL in `Sources/AIConsent.swift` and `AiConsent.kt` if it lives elsewhere.
 - **Screenshots**: 6.9-inch iPhone (1320x2868) is required. 5 or 6 shots: Sync, Wearables tiles,
   Settings, onboarding, Health permission sheet.
 - **App Privacy answers**: match `Sources/PrivacyInfo.xcprivacy`. Health, Fitness, Email, Name,
-  linked to the user, not used for tracking, purpose App Functionality. The AI-written summaries
-  add no new data type and no new purpose: they are generated on the PHRAME server from
-  de-identified numbers (no name, email, identifier, date or diagnosis), which Anthropic processes
-  on PHRAME's behalf and does not keep to train models. Apple counts data a third party handles for
+  linked to the user, not used for tracking, purpose App Functionality. The AI summaries and tips
+  (opt-in) add no new data type and no new purpose: they are generated on the PHRAME server from
+  figures sent without name, email, identifier, date or diagnosis, which Anthropic processes on
+  PHRAME's behalf and does not keep to train models. Apple counts data a third party handles for
   you as collected, so the answers stay Health and Fitness, linked, not tracking, App Functionality,
   and the privacy policy names Anthropic. Do not tick "Third-party advertising", "Developer's
   advertising" or "Analytics". **Confirm before submitting** that PHRAME's Anthropic agreement

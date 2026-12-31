@@ -8,6 +8,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -29,7 +33,7 @@ fun SettingsScreen(vm: AppViewModel) {
     // viewport (Garmin's does) collapse to nothing in a web view whose height is not fixed.
     vm.consent?.let { (s, url, cookies) -> ConsentScreen(vm, s, url, cookies); return }
     BackHandler { vm.settingsOpen = false }
-    LaunchedEffect(Unit) { vm.refreshServices() }
+    LaunchedEffect(Unit) { vm.refreshServices(); vm.refreshAi() }
     var confirm by remember { mutableStateOf<Service?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
@@ -45,6 +49,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 Text(listOfNotNull(vm.accountEmail, vm.baseUrl?.removePrefix("https://")).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall)
             }
+            if (vm.ai.available) item { AiConsentCard(vm) }
             item { Text("Connect a wearable", style = MaterialTheme.typography.titleMedium) }
             items(Service.values().toList()) { s ->
                 val st = vm.services[s] ?: ConnectionStatus()
@@ -110,6 +115,50 @@ fun SettingsScreen(vm: AppViewModel) {
             text = { Text("Data already received stays in your record.") },
             confirmButton = { TextButton({ confirm = null; vm.disconnectService(s) }) { Text("Disconnect") } },
             dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } })
+    }
+}
+
+/**
+ * The switch for the AI-written summaries and workout tips. Turning it on shows what will be sent and
+ * needs a confirmation; turning it off takes effect at once.
+ */
+@Composable
+private fun AiConsentCard(vm: AppViewModel) {
+    var confirming by remember { mutableStateOf(false) }
+    val links = androidx.compose.ui.platform.LocalUriHandler.current
+    Card {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // One control for a screen reader: the label and the switch together.
+            Row(Modifier.fillMaxWidth().toggleable(value = vm.ai.granted, enabled = !vm.ai.saving, role = Role.Switch,
+                onValueChange = { on -> if (on) confirming = true else vm.setAiConsent(false) }),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(AiDisclosure.TITLE, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Switch(checked = vm.ai.granted, onCheckedChange = null, enabled = !vm.ai.saving)
+            }
+            Text("Written by Claude, an AI model from Anthropic. Off unless you turn it on.",
+                style = MaterialTheme.typography.bodySmall)
+            TextButton({ links.openUri(AiDisclosure.PRIVACY_POLICY) }) { Text("Privacy policy") }
+            if (vm.ai.saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (vm.ai.error.isNotEmpty()) Text(vm.ai.error, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error)
+        }
+    }
+    if (confirming) {
+        AlertDialog(onDismissRequest = { confirming = false },
+            title = { Text(AiDisclosure.TITLE) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(AiDisclosure.INTRO)
+                    Text("What is sent to Anthropic", style = MaterialTheme.typography.titleSmall)
+                    AiDisclosure.SENT.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                    Text(AiDisclosure.NOT_SENT, style = MaterialTheme.typography.bodySmall)
+                    Text(AiDisclosure.INSTRUCTIONS, style = MaterialTheme.typography.bodySmall)
+                    Text(AiDisclosure.WHY, style = MaterialTheme.typography.bodySmall)
+                    TextButton({ links.openUri(AiDisclosure.PRIVACY_POLICY) }) { Text("Privacy policy") }
+                }
+            },
+            confirmButton = { TextButton({ confirming = false; vm.setAiConsent(true) }) { Text("Turn on") } },
+            dismissButton = { TextButton({ confirming = false }) { Text("Cancel") } })
     }
 }
 

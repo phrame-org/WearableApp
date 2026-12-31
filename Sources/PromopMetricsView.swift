@@ -72,6 +72,8 @@ private struct Picked: Identifiable {
 /// record, Oura included) with a chart of the daily values behind each. Tap a tile for the full chart.
 struct PromopMetricsView: View {
     @EnvironmentObject var model: SyncModel
+    @EnvironmentObject var ai: AIConsentModel
+    @State private var showAIChoice = false
     @State private var summary: Summary?
     @State private var error: String?
     @State private var loading = false
@@ -103,15 +105,16 @@ struct PromopMetricsView: View {
                         }
                         if let summary {
                             header(summary)
+                            if ai.available { aiRow }
                             let byField = Dictionary(uniqueKeysWithValues: summary.metrics.map { ($0.field, $0) })
                             if currentKey == "workouts" {
-                                WorkoutsSection(workouts: workouts, error: workoutsError, tips: workoutTips, device: $workoutDevice)
+                                WorkoutsSection(workouts: workouts, error: workoutsError, tips: ai.granted ? workoutTips : nil, device: $workoutDevice)
                             }
                             ForEach(shownGroups.filter { $0.key == currentKey && $0.key != "workouts" }, id: \.title) { group in
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text("\(group.title) (30-day)").font(.headline)
                                         .accessibilityAddTraits(.isHeader)
-                                    if let note = notes[group.key] { NoteCard(note: note) }
+                                    if ai.granted, let note = notes[group.key] { NoteCard(note: note) }
                                     LazyVGrid(columns: columns, spacing: 10) {
                                         ForEach(group.specs.filter { !hiddenWhenEmpty.contains($0.field) || byField[$0.field]?.value != nil }, id: \.field) { spec in
                                             Button { picked = Picked(spec: spec, metric: byField[spec.field]) } label: {
@@ -139,6 +142,12 @@ struct PromopMetricsView: View {
             .onChange(of: model.host) { clearTips(); lastSync = nil; refreshNote = nil }
             .onChange(of: model.connected) { clearTips(); lastSync = nil; refreshNote = nil }
             .onChange(of: model.hasRecord) { clearTips(); lastSync = nil; refreshNote = nil }
+            // Turned off: what is shown goes at once. Turned on: it is asked for, unless a load under way will.
+            .onChange(of: ai.granted) { _, granted in
+                if !granted { notes = [:]; clearTips() }
+                else if !loading { Task { await loadAI() } }
+            }
+            .sheet(isPresented: $showAIChoice) { AIConsentSheet() }
             .sheet(item: $picked) { MetricDetail(spec: $0.spec, metric: $0.metric) }
         }
     }
@@ -154,6 +163,20 @@ struct PromopMetricsView: View {
     /// The chosen tab, or the first one when it is not shown (Gait & Mobility emptied).
     private var currentKey: String {
         shownGroups.contains { $0.key == selectedKey } ? selectedKey : (shownGroups.first?.key ?? selectedKey)
+    }
+
+    /// The way to the AI switch from this tab, shown only when the server offers the feature.
+    private var aiRow: some View {
+        Button { showAIChoice = true } label: {
+            HStack {
+                Label("\(AIDisclosure.title): \(ai.granted ? "On" : "Off")", systemImage: "sparkles")
+                Spacer()
+                Image(systemName: "chevron.right")
+            }
+            .font(.caption).foregroundColor(.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func header(_ s: Summary) -> some View {
@@ -232,11 +255,10 @@ struct PromopMetricsView: View {
         }
         do { summary = try await PromopAPI.summary(host: model.host); error = nil }
         catch { self.error = error.localizedDescription }
-        // The notes and the workouts are optional (the server leaves the notes out when off, an older server has no
-        // workouts) and independent: ask for both at once. A failure of either leaves the tiles alone.
-        // The notes: the phone's own token reads them; a server that cannot answer that way is asked with the web session.
+        // The workouts and the AI text are optional (an older server has neither) and independent: a failure
+        // of either leaves the tiles alone. The AI choice is read while the workouts are.
         async let fetched = Self.fetchWorkouts(host: model.host)
-        async let freshNotes = PromopAPI.sectionNotes(host: model.host)
+        async let choice: Void = ai.refresh()
         switch await fetched {
         case .success(let list): workouts = list; workoutsError = nil
         case .failure(let e):
@@ -244,9 +266,21 @@ struct PromopMetricsView: View {
             if e is CancellationError || (e as? URLError)?.code == .cancelled { break }
             workoutsError = e.localizedDescription; if workouts == nil { workouts = [] }
         }
-        if !Task.isCancelled { loadTips() }
-        if let fresh = await freshNotes { notes = fresh }
-        else if let base = AccountAPI.normalized(model.host) { notes = (try? await AccountAPI.sectionNotes(base: base)) ?? [:] }
+        await choice
+        if !Task.isCancelled { await loadAI() }
+    }
+
+    /// The section notes and workout tips, only while the member has the AI features on: otherwise
+    /// neither is asked for, and none is kept.
+    @MainActor private func loadAI() async {
+        guard ai.granted else { notes = [:]; clearTips(); return }
+        loadTips()
+        // The notes: the phone's own token reads them; a server that cannot answer that way is asked with the web session.
+        var fresh = await PromopAPI.sectionNotes(host: model.host)
+        if fresh == nil, ai.granted, let base = AccountAPI.normalized(model.host) {
+            fresh = (try? await AccountAPI.sectionNotes(base: base)) ?? [:]
+        }
+        if ai.granted { notes = fresh ?? [:] }   // switched off while asking: dropped
     }
 
     /// The workout tips, asked for when the list has a workout. They load apart from the rest, so a note the
@@ -260,7 +294,7 @@ struct PromopMetricsView: View {
         tipsTask = Task { @MainActor in
             await WorkoutInsightsLoader.run(hasWorkouts: hasWorkouts, current: workoutTips,
                                             account: { PromopAPI.userId },
-                                            fetch: { await PromopAPI.workoutInsights(host: host) },
+                                            fetch: { ai.granted ? await PromopAPI.workoutInsights(host: host) : nil },
                                             show: { workoutTips = $0 })
         }
     }
