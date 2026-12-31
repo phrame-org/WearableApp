@@ -94,14 +94,14 @@ fun WearablesScreen(vm: AppViewModel) {
                     }
                 }
                 if (sections[tab].key == WORKOUTS_KEY) {
-                    if (vm.summary != null) workoutItems(vm.workouts, vm.workoutsError, vm.workoutTips)
+                    if (vm.summary != null) workoutItems(vm.workouts, vm.workoutsError, vm.workoutTips.takeIf { vm.ai.granted })
                 } else {
                     item {
                         val summary = vm.summary ?: return@item
                         val section = sections[tab]
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("${section.title} (30-day)", style = MaterialTheme.typography.titleMedium)
-                            section.key?.let { vm.notes[it] }?.let { NoteCard(it) }
+                            section.key?.takeIf { vm.ai.granted }?.let { vm.notes[it] }?.let { NoteCard(it) }
                             // A plain grid inside a list: two columns, built row by row.
                             section.shownSpecs(summary.metrics).chunked(2).forEach { row ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -201,9 +201,11 @@ fun workoutDetail(w: Workout): String = listOfNotNull(
 
 @Composable
 private fun NoteCard(note: Note) {
-    NoteBubble("Tips") {
+    NoteBubble("AI-written summary") {
         if (note.summary.isNotEmpty()) Text(note.summary, style = MaterialTheme.typography.bodyMedium)
         note.recommendations.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+        Text("Written by an AI from your data. Not medical advice; check with your care team.",
+            style = MaterialTheme.typography.labelSmall)
     }
 }
 

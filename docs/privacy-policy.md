@@ -57,7 +57,7 @@ and contains no advertising or third-party analytics.
 ## How information is used
 
 - To show you and, as you have permitted, your organisation's care team or researchers your activity,
-  sleep and vital-sign trends, and written recommendations based on them.
+  sleep and vital-sign trends and, only if you turn them on, AI-written recommendations based on them.
 - To run the app: keeping you signed in, syncing in the background, and reminding you to open the
   app if nothing has been sent for a day.
 
@@ -71,17 +71,43 @@ Health Connect is used only to provide the health features described here.
 - PHRAME, as processor, and its infrastructure providers: Google Cloud for hosting, and SendGrid
   for service emails (which never contain health information). The full list is on the
   [Privacy and Security](https://phrame.org/privacy-security/) page.
-- Anthropic, which provides the AI model (Claude) that writes the short summary and suggestions
-  above each Wearables section, when your organisation has turned that on. PHRAME's server, not the
-  app, sends it only numbers under their metric labels (for example "median daily steps"), with no
-  name, email, identifier, date or diagnosis; your email address is never sent to Anthropic. Anthropic processes them on PHRAME's behalf and does
-  not use them to train its models. The summaries are labelled as AI-written and are not medical
-  advice.
+- Anthropic, only if you turn on **AI summaries and workout tips** (see below).
 - Garmin, Oura or WHOOP, only to the extent that you connect them (the app asks them for your data;
   it does not send your Health data to them).
 
 Information is encrypted in transit and at rest. Access is role-based and recorded in a
 tamper-evident audit log.
+
+## AI summaries and workout tips (off unless you turn them on)
+
+The app can show a short summary with suggestions above each Wearables section, and tips about your
+workouts. They are written by Claude, an AI model from Anthropic. This is **off by default**. To turn
+it on, use the switch in the app's Settings (on iPhone you can also reach it from the Wearables tab);
+the app first tells you what will be sent and asks you to confirm. The choice is saved with your
+record on the PHRAME server. While it is off, the server sends nothing to Anthropic.
+
+While it is on, PHRAME's server (not the app) sends Anthropic:
+
+- your 30-day figures in each Wearables section: activity and energy, sleep, body (such as weight,
+  body mass index and body fat), heart and breathing (such as heart rate, blood pressure and blood
+  oxygen) and walking, each under its label (for example "median daily steps");
+- for those figures, the values of your newest three days with data and how many days ago each was,
+  the average of the last 7 days and of the days before, and how many days have data;
+- your workouts of the last 30 days added up: totals, weekly figures and figures for each type of
+  activity (such as Running), including numbers of workouts and days, minutes, distance and average and
+  highest heart rates, and how many days of workout history there are;
+- up to 12 workouts from the last three days: how many days ago, the time of day (morning,
+  afternoon, evening or night), type of activity, minutes, distance, average and highest heart rate
+  and active energy;
+- with the workouts, your resting heart rate, heart rate variability and sleep duration.
+
+It does not send your name, email address, account or record number, dates, diagnoses, device names
+or the titles of your workouts. Anthropic processes the figures on PHRAME's behalf, only to write
+this text, and does not use them to train its models. The text is labelled as AI-written; it can be
+wrong and is not medical advice.
+
+You can turn it off at any time with the same switch. The text is then removed from the app and
+nothing more is sent to Anthropic.
 
 ## Keeping and deleting your information
 

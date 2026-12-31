@@ -367,6 +367,7 @@ final class ConnectedAccountsModel: ObservableObject {
 
 struct SettingsView: View {
     @EnvironmentObject var model: SyncModel
+    @EnvironmentObject var ai: AIConsentModel
     @StateObject private var accounts = ConnectedAccountsModel()
     @State private var confirm: WearableService?
     @State private var confirmDelete = false
@@ -394,6 +395,7 @@ struct SettingsView: View {
                         Button("Sign out", role: .destructive) { confirmSignOut = true }.disabled(model.busy)
                     }
                 }
+                if ai.available { AIConsentSection() }
                 if base != nil, model.accountEmail != nil {
                     ForEach(WearableService.allCases) { s in card(s) }
                     Section(footer: Text("Permanently deletes your PHRAME account and the health data stored with it. This cannot be undone.")) {
@@ -434,6 +436,11 @@ struct SettingsView: View {
                 Button("Cancel", role: .cancel) {}
             }
             .task { if let b = base, model.accountEmail != nil { await accounts.refresh(base: b) } }
+            .task {
+                // The choice is read with the phone's own token, which a new sign-in may not have yet.
+                if !model.hasRecord && model.accountEmail != nil { await model.ensureRecordToken() }
+                await ai.refresh()
+            }
             .sheet(isPresented: $accounts.historyOpen) {
                 if let b = base { GarminHistorySheet(accounts: accounts, base: b) }
             }

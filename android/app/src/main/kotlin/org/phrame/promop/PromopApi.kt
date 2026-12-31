@@ -236,6 +236,35 @@ class PromopApi(private val store: Store, client: OkHttpClient? = null,
         } catch (_: Exception) { null }   // any failure at all: no tips, never an error or a crash
     }
 
+    // The AI summaries and tips: the member's choice
+
+    /** Whether the member lets Promop send figures to Anthropic for the summaries and tips. */
+    suspend fun aiConsent(base: String): AiConsentRead = try {
+        aiConsentCall(base, null)?.let { AiConsentRead.from(it.code, it.body) } ?: AiConsentRead.Failed
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        throw e
+    } catch (_: Exception) { AiConsentRead.Failed }
+
+    /** Saves that choice and returns it as Promop now has it. */
+    suspend fun setAiConsent(base: String, granted: Boolean): AiConsent {
+        val r = aiConsentCall(base, JSONObject().put("granted", granted))
+            ?: throw ApiException("Not connected. Sign in again.")
+        return (AiConsentRead.from(r.code, r.body) as? AiConsentRead.Answered)?.consent
+            ?: throw ApiException("Promop answered ${r.code}.", r.code)
+    }
+
+    /** A GET, or a POST when there is a [body], with the phone's token; null when there is no token. */
+    private suspend fun aiConsentCall(base: String, body: JSONObject?): Reply? {
+        val uid = store.userId
+        if (uid == null || store.accessToken == null) return null
+        val path = "/api/v1/sdk/users/$uid/ai-consent/"
+        val method = if (body == null) "GET" else "POST"
+        var r = send(base, path, method, body, bearer = store.accessToken)
+        if (r.code == 401 && refresh(base)) r = send(base, path, method, body, bearer = store.accessToken)
+        if (r.code in 500..599) { kotlinx.coroutines.delay(1500); r = send(base, path, method, body, bearer = store.accessToken) }
+        return r
+    }
+
     // Garmin, Oura, WHOOP
 
     suspend fun connection(base: String, s: Service): ConnectionStatus {

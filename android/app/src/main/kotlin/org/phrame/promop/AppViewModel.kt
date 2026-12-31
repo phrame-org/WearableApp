@@ -54,12 +54,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var workoutsError by mutableStateOf(""); private set
     /** The AI tips about the workouts, when the server wrote some. */
     var workoutTips by mutableStateOf<WorkoutInsights?>(null); private set
+    /** Whether the member has the AI summaries and tips on: off until turned on, and nothing is asked for while off. */
+    val ai = AiConsentModel(
+        account = { store.userId?.let { "$host|$it" } },
+        read = { baseUrl?.let { api.aiConsent(it) } ?: AiConsentRead.Failed },
+        write = { api.setAiConsent(baseUrl ?: throw ApiException("That is not a valid address."), it) },
+    )
+
     /**
      * The tips load apart from the rest, so a note the server is still writing never holds the refresh: the
      * server can hold each of the four requests for up to 12 s, with 6 s between them, so the asking can last
      * about a minute. A failure shows nothing and leaves the list alone.
      */
-    private val tips = WorkoutTipsLoader(viewModelScope, { store.userId }, { api.workoutInsights(it) }) { workoutTips = it }
+    private val tips = WorkoutTipsLoader(viewModelScope, { store.userId },
+        { if (ai.granted) api.workoutInsights(it) else null }) { workoutTips = it }
     var loadError by mutableStateOf(""); private set
     var loading by mutableStateOf(false); private set
     /** Why Refresh could not read the connected accounts, when it could not. */
@@ -324,14 +332,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (changed) { delay(DERIVE_WAIT_MS); read(base) }
     }
 
+    /** Reads the choice for the Settings screen, which may be opened before a first load has made the phone's token. */
+    fun refreshAi() {
+        val base = baseUrl ?: return
+        viewModelScope.launch {
+            try { if (store.userId == null) api.redeem(base, api.makeCode(base)) } catch (_: ApiException) {}
+            ai.refresh()
+        }
+    }
+
+    /** The member's switch. Off removes what is shown at once; on loads the summaries and tips. */
+    fun setAiConsent(on: Boolean) {
+        val base = baseUrl ?: return
+        if (!on) dropAiText()
+        viewModelScope.launch {
+            ai.set(on)
+            // Also after a turn-off that was not saved: it is still on, so the text comes back.
+            if (ai.granted) loadAiText(base)
+        }
+    }
+
+    private fun dropAiText() { tips.clear(); notes = emptyMap() }
+
+    /** The section notes and workout tips, only while the AI features are on: otherwise neither is asked for or kept. */
+    private suspend fun loadAiText(base: String) {
+        if (!ai.granted) { dropAiText(); return }
+        tips.load(base, hasWorkouts = workouts.isNotEmpty())   // asked for only when there is a workout
+        val id = store.personId ?: return
+        val fresh = try { api.notes(base, id) }
+        catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }
+        catch (_: Exception) { emptyMap() }
+        if (ai.granted) notes = fresh   // switched off while asking: dropped
+    }
+
     /** Reads the summary, then the workouts and notes; a failure is shown, not thrown. */
     private suspend fun read(base: String) {
         loadError = ""
         try {
             if (store.userId == null) api.redeem(base, api.makeCode(base))
             summary = api.summary(base)
-            // The activity list and the notes are extras: a failure of either leaves the tiles alone,
-            // and the two are asked for together, not one after the other.
+            // The activity list and the AI text are extras: a failure of either leaves the tiles alone.
+            // The AI choice is read while the workouts are.
             coroutineScope {
                 // Each side catches its own failure (never a cancellation), so one cannot cancel the other.
                 val w = async {
@@ -339,18 +380,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }
                     catch (e: Exception) { workouts to (e.message ?: "Could not load workouts.") }
                 }
-                val n = async {
-                    store.personId?.let { id ->
-                        try { api.notes(base, id) }
-                        catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }
-                        catch (_: Exception) { emptyMap() }
-                    }
-                }
+                launch { ai.refresh() }
                 val (list, err) = w.await()
                 workouts = list; workoutsError = err
-                tips.load(base, hasWorkouts = list.isNotEmpty())   // asked for only when there is a workout
-                n.await()?.let { notes = it }
             }
+            loadAiText(base)
         } catch (e: ApiException) { loadError = e.message.orEmpty() }
     }
 
@@ -402,7 +436,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 api.deleteAccount(base)
                 HealthSyncWorker.cancel(getApplication())
                 summary = null; workouts = emptyList(); workoutsError = ""; notes = emptyMap(); onboarded = false; step = Step.SERVER; settingsOpen = false; services = emptyMap()
-                tips.clear(); forgetRefresh()   // tips and notes from one account never show for another
+                tips.clear(); ai.reset(); forgetRefresh()   // tips and notes from one account never show for another
                 email = ""
             } catch (e: ApiException) { error = e.message.orEmpty() } finally { working = false }
         }
@@ -410,7 +444,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun signOut() {
         val base = baseUrl ?: return
-        tips.clear(); forgetRefresh()   // tips and notes from one account never show for another
+        tips.clear(); ai.reset(); forgetRefresh()   // tips and notes from one account never show for another
         viewModelScope.launch {
             HealthSyncWorker.cancel(getApplication())
             api.signOut(base)

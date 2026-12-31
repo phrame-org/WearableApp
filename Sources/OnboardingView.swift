@@ -224,9 +224,11 @@ struct OnboardingView: View {
             Section(header: Text("Apple Health"),
                     footer: Text("Promop asks iOS for read access to your Health data: activity, sleep, heart, body measurements and more. You choose what to share on the next screen. Apple Watch data reaches Promop through the Health app on this iPhone. Keep this app in the app switcher, and open it when it asks, so data keeps flowing.")) {
                 Label("Signed in as \(model.accountEmail ?? "you")", systemImage: "person.crop.circle.badge.checkmark")
-                Button("Allow Health access and connect") { Task { await connectApple() } }
+                Button("Continue") { Task { await connectApple() } }
             }
-            Section { Button("Back") { go(.device) }.foregroundColor(.secondary) }
+            // Continue leads to the system's permission sheet, with no other way offered past this text
+            // (App Review 5.1.1(iv)). Only when connecting failed is there a way back.
+            if !error.isEmpty { Section { Button("Back") { go(.device) }.foregroundColor(.secondary) } }
         }
     }
 

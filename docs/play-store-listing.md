@@ -60,8 +60,8 @@ HOW IT WORKS
 
 WHAT YOU SEE
 • A tile for each connected device, with your recent activity, sleep, body and heart measures.
-• A short AI-written summary above each section, with gentle suggestions based on your own trends,
-  where your organisation turns them on. Not medical advice.
+• Optional AI features, off unless you turn them on: a short AI-written summary above each section
+  and tips about your workouts, written by Claude from Anthropic. Not medical advice.
 • Tap any measure for its full chart.
 
 YOUR DATA, YOUR CONTROL
@@ -121,8 +121,10 @@ name/email).
 
 Answer the security questions: data **encrypted in transit** (HTTPS): Yes. **Users can request
 deletion**: Yes. Account deletion web URL: [URL where a user can request deletion, or support@phrame.org
-page]. The "shared" answers cover the organisation the patient joined; Anthropic processes
-de-identified numbers on PHRAME's behalf (service provider), which Play does not count as sharing.
+page]. The "shared" answers cover the organisation the patient joined. Anthropic receives figures
+only if the user turns on "AI summaries and workout tips" in Settings (opt-in, off by default, with a
+disclosure and a confirmation), and processes them on PHRAME's behalf (service provider), which Play
+does not count as sharing. See "AI summaries and workout tips" in `docs/privacy-policy.md`.
 Do not tick advertising, analytics or "sold".
 
 ## Health Connect permissions declaration
